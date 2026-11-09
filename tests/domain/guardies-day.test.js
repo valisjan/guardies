@@ -273,3 +273,25 @@ test('groupDaySpan va de la primera classe del grup al final de l\'última', () 
   assert.deepEqual(groupDaySpan(sessions, '10', '1'), { from: '8:00', to: '14:00' });
   assert.equal(groupDaySpan(sessions, '10', '3'), null);
 });
+
+test('hourInOutingWindow: una sortida de 9:50 a 14:00 inclou el pati i acaba abans de les 14:00', async () => {
+  const { hourInOutingWindow } = await import('../../src/modules/guardies/domain/day.js');
+  const window = { from: '9:50', to: '14:00' };
+  assert.equal(hourInOutingWindow('8:55', window), false);
+  assert.equal(hourInOutingWindow('9:50', window), true);
+  assert.equal(hourInOutingWindow('PATI', window), true);
+  assert.equal(hourInOutingWindow('13:05', window), true);
+  assert.equal(hourInOutingWindow('14:00', window), false);
+  assert.equal(hourInOutingWindow('8:00', null), true, 'sense horari, tot el dia');
+});
+
+test('releasedTeachingBlocks només allibera dins l\'horari de la sortida', async () => {
+  const { releasedTeachingBlocks } = await import('../../src/modules/guardies/domain/day.js');
+  const sessions = ['8:00', '9:50'].map((hora) => ({ placa: 'P1', dia: '1', hora, grup: '10', teClasse: true }));
+  const enabled = new Map([['10', new Set(['8:00|P1', '9:50|P1'])]]);
+  const released = (windows) => releasedTeachingBlocks({
+    sessions, date: '2026-09-07', groupsOut: new Set(['10']), enabledTeachersByGroup: enabled, windows,
+  }).map((block) => block.hora);
+  assert.deepEqual(released(new Map()), ['8:00', '9:50']);
+  assert.deepEqual(released(new Map([['10', { from: '9:50', to: '14:00' }]])), ['9:50']);
+});

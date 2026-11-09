@@ -329,11 +329,24 @@ export function groupTeachingBlocks(sessions) {
   }));
 }
 
-export function releasedTeachingBlocks({ sessions, date, groupsOut, enabledTeachersByGroup }) {
+// Horari d'una sortida ({ from, to }, «9:50»–«14:00»): hi entra cada sessió que hi comença.
+// Sense horari, el grup és fora tot el dia. El pati compta com a les 10:45.
+export function hourInOutingWindow(hour, window) {
+  if (!window?.from || !window?.to) return true;
+  const minutes = minutesFromHour(hour === 'PATI' ? '10:45' : hour);
+  const from = minutesFromHour(window.from);
+  const to = minutesFromHour(window.to);
+  if (minutes === null || from === null || to === null) return true;
+  return minutes >= from && minutes < to;
+}
+
+export function releasedTeachingBlocks({ sessions, date, groupsOut, enabledTeachersByGroup, windows = new Map() }) {
   const day = xmlDayForDate(date);
   if (!groupsOut?.size || !day) return [];
   return groupTeachingBlocks(sessions.filter((session) => session.dia === day && session.teClasse))
     .filter((block) => block.grups.length && block.grups.every((groupId) => (
-      groupsOut.has(groupId) && enabledTeachersByGroup.get(groupId)?.has(`${block.hora}|${block.placa}`)
+      groupsOut.has(groupId)
+      && hourInOutingWindow(block.hora, windows.get(groupId))
+      && enabledTeachersByGroup.get(groupId)?.has(`${block.hora}|${block.placa}`)
     )));
 }

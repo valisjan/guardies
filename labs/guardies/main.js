@@ -19,6 +19,7 @@ import {
   classroomPartnerForAbsence,
   completeGuardDutyHours,
   dateForXmlDayInSameWeek,
+  hourInOutingWindow,
   groupDaySpan,
   groupTeachingBlocks,
   isTeacherAbsentAtSlot,
@@ -311,6 +312,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     state.grupProfessorsFora.clear();
     state.grupProfessorsAlliberats.clear();
     state.partialGroups.clear();
+    state.grupHores.clear();
+    state.outingDismissed.clear();
     // Sense acompanyants, les seves absències marxen amb la cobertura i l'observació.
     syncOutingAbsences();
     renderGroupPicker();
@@ -1004,6 +1007,11 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     });
     // Claus ordenades: la mateixa jornada dona sempre la mateixa signatura.
     const sortedKeys = (object) => Object.fromEntries(Object.keys(object).sort().map((key) => [key, object[key]]));
+    const groupHours = {};
+    state.grupHores.forEach((window, groupId) => {
+      if (state.grupsFora.has(groupId) && window?.from && window?.to) groupHours[groupId] = { from: window.from, to: window.to };
+    });
+    const outingDismissed = Array.from(state.outingDismissed).sort();
     return {
       status: state.dayStatus,
       absenceIds: Array.from(new Set([...state.absencies.keys(), ...state.unmatchedAbsences.keys()])).sort(),
@@ -1014,6 +1022,9 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       groupReleasedTeachers,
       partialGroups: Array.from(state.partialGroups).sort(),
       outingAbsenceIds: Array.from(state.outingAbsenceIds).sort(),
+      // Només amb contingut: les jornades sense horaris de sortida es desen com sempre.
+      ...(Object.keys(groupHours).length ? { groupHours: sortedKeys(groupHours) } : {}),
+      ...(outingDismissed.length ? { outingDismissed } : {}),
       cancelledAssignments: Array.from(state.cancelledAssignments).sort(),
       overriddenCoTeacherAssignments: Array.from(state.overriddenCoTeacherAssignments).sort(),
       publishedAt: state.publishedAt,
@@ -1117,7 +1128,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   // Camps de la jornada visible: els que canvien en passar d'un dia a un altre.
   const DAY_STATE_FIELDS = [
     'date', 'absencies', 'assignacions', 'assignmentSources', 'comentaris', 'grupsFora',
-    'grupProfessorsFora', 'grupProfessorsAlliberats', 'partialGroups', 'outingAbsenceIds',
+    'grupProfessorsFora', 'grupProfessorsAlliberats', 'partialGroups', 'outingAbsenceIds', 'grupHores', 'outingDismissed',
     'cancelledAssignments', 'overriddenCoTeacherAssignments', 'countedAssignments',
     'unmatchedAbsences', 'dayStatus', 'publishedAt', 'updatedAt', 'closedAt', 'dayRevision',
   ];
@@ -1140,6 +1151,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       state.grupProfessorsAlliberats = new Map();
       state.partialGroups = new Set();
       state.outingAbsenceIds = new Set();
+      state.grupHores = new Map();
+      state.outingDismissed = new Set();
       state.cancelledAssignments = new Set();
       state.overriddenCoTeacherAssignments = new Set();
       state.unmatchedAbsences = new Map();
@@ -1431,6 +1444,10 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     addTeachers(state.grupProfessorsFora, saved?.groupTeachers);
     addTeachers(state.grupProfessorsAlliberats, saved?.groupReleasedTeachers);
     state.partialGroups = new Set((saved?.partialGroups || []).map(groupId));
+    state.grupHores = new Map(Object.entries(saved?.groupHours || {})
+      .filter(([, window]) => window?.from && window?.to)
+      .map(([id, window]) => [groupId(id), { from: String(window.from), to: String(window.to) }]));
+    state.outingDismissed = new Set(saved?.outingDismissed || []);
     state.outingAbsenceIds = new Set((saved?.outingAbsenceIds || [])
       .filter((id) => !state.unmatchedAbsences.has(id)).map(shownAs));
     if (saved && !Object.prototype.hasOwnProperty.call(saved, 'groupReleasedTeachers')) {
@@ -2114,6 +2131,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       groupReleasedTeachers: releasedFor(date),
       partialGroups: Array.from(state.partialGroups),
       completeGroups: Array.from(state.grupsFora).filter((groupId) => !state.partialGroups.has(groupId)),
+      groupHours: Object.fromEntries(Array.from(state.grupHores).filter(([groupId]) => state.grupsFora.has(groupId))),
     });
     try {
       state.dayPersistenceStatus = 'saving';
@@ -2670,6 +2688,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
           state.grupsFora.delete(codi);
           state.grupProfessorsFora.delete(codi);
           state.grupProfessorsAlliberats.delete(codi);
+          state.grupHores.delete(codi);
         }
       });
     }
@@ -2705,9 +2724,12 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       const teachingBlocks = groupTeachingBlocksForGroup(grup.codi);
       const companions = groupCompanionTeacherIds(grup.codi);
       const allCompanions = allCompanionTeacherIds();
+      const outAt = (groupId, hora) => completeGroups.has(groupId) && hourInOutingWindow(hora, outingWindow(groupId));
       const defaultReleased = new Set(teachingBlocks
-        .filter((block) => !allCompanions.has(block.placa) && block.grups.every((groupId) => completeGroups.has(groupId)))
+        .filter((block) => !allCompanions.has(block.placa) && block.grups.every((groupId) => outAt(groupId, block.hora)))
         .map((block) => groupProfessorKey(block.hora, block.placa)));
+      const disabledInput = !state.canWrite || state.dayStatus === 'closed' ? 'disabled' : '';
+      const hoursControl = outingHoursControl(grup.codi, disabledInput);
       const selectedReleased = state.grupProfessorsAlliberats.get(grup.codi)
         || defaultReleased;
       const availableCompanions = professorsOrdenatsAmbLabel()
@@ -2738,6 +2760,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
               <strong>Surt tot el grup</strong>
             </span>
           </label>
+          ${hoursControl}
           <div class="companion-picker">
             <label>
               <span>Afegeix professorat acompanyant</span>
@@ -2760,9 +2783,10 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
             ${teachingBlocks.map((block) => {
                 const key = groupProfessorKey(block.hora, block.placa);
                 const remainingGroups = block.grups
-                  .filter((groupId) => groupId !== grup.codi && !completeGroups.has(groupId))
+                  .filter((groupId) => groupId !== grup.codi && !outAt(groupId, block.hora))
                   .map((groupId) => byCode.get(groupId)?.label || groupId);
-                const eligible = groupIsComplete && !remainingGroups.length && !allCompanions.has(block.placa);
+                const inWindow = hourInOutingWindow(block.hora, outingWindow(grup.codi));
+                const eligible = groupIsComplete && inWindow && !remainingGroups.length && !allCompanions.has(block.placa);
                 return `
                   <label class="group-teacher">
                     <input type="checkbox" data-group-released="${escapeHtml(grup.codi)}" value="${escapeHtml(key)}" ${selectedReleased.has(key) && eligible ? 'checked' : ''} ${!state.canWrite || state.dayStatus === 'closed' || !eligible ? 'disabled' : ''} />
@@ -2771,7 +2795,9 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
                       <small>${escapeHtml(horaLabel(block.hora))}</small>
                       ${!groupIsComplete
                         ? '<small class="shared-group-warning">Sortida parcial</small>'
-                        : remainingGroups.length
+                        : !inWindow
+                          ? '<small class="shared-group-warning">Fora de l’horari de la sortida</small>'
+                          : remainingGroups.length
                           ? `<small class="shared-group-warning">També: ${escapeHtml(remainingGroups.join(' + '))}</small>`
                           : ''}
                       ${allCompanions.has(block.placa) ? '<small class="shared-group-warning">Acompanyant</small>' : ''}
@@ -2794,6 +2820,13 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       input.addEventListener('change', () => {
         setGroupCompleteness(input.dataset.groupComplete, input.checked);
       });
+    });
+
+    el.selectedGroups.querySelectorAll('[data-outing-hours]').forEach((control) => {
+      control.querySelectorAll('select').forEach((select) => select.addEventListener('change', () => {
+        const [from, to] = Array.from(control.querySelectorAll('select'), (item) => item.value);
+        setGroupHours(control.dataset.outingHours, from, to);
+      }));
     });
 
     el.selectedGroups.querySelectorAll('[data-group-released]').forEach((input) => {
@@ -2824,6 +2857,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       state.grupProfessorsFora.delete(codi);
       state.grupProfessorsAlliberats.delete(codi);
       state.partialGroups.delete(codi);
+      state.grupHores.delete(codi);
       syncOutingAbsences();
     } else {
       state.grupsFora.add(codi);
@@ -2847,6 +2881,59 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     syncOutingAbsences();
     refreshAutomaticReleasedSelections(exclusions);
     el.groupSearch.value = '';
+    renderGroupPicker();
+    commitCoverageEdit();
+    renderReleasedList();
+  }
+
+  // Inici i final de cada sessió del dia (el pati no és una opció: la sortida l'inclou o no).
+  function outingHourOptions() {
+    const text = (minutes) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+    return hoursForSelectedDay()
+      .filter((hora) => hora !== 'PATI' && minutesFromHour(hora) !== null)
+      .map((hora) => ({ start: hora, end: text(minutesFromHour(hora) + 55) }));
+  }
+
+  function outingHoursControl(codi, disabled) {
+    const options = outingHourOptions();
+    if (!options.length) return '';
+    const window = outingWindow(codi);
+    const option = (value, selected, label = value) => `<option value="${escapeHtml(value)}" ${selected ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    return `
+      <div class="outing-hours" data-outing-hours="${escapeHtml(codi)}">
+        <span>Horari de la sortida</span>
+        <label>Des de
+          <select aria-label="Hora d'inici de la sortida" ${disabled}>
+            ${option('', !window, 'Inici del dia')}
+            ${options.map((item) => option(item.start, window?.from === item.start)).join('')}
+          </select>
+        </label>
+        <label>Fins a
+          <select aria-label="Hora de tornada de la sortida" ${disabled}>
+            ${option('', !window, 'Final del dia')}
+            ${options.map((item) => option(item.end, window?.to === item.end)).join('')}
+          </select>
+        </label>
+      </div>
+    `;
+  }
+
+  // Una sortida d'unes hores: fora d'aquest horari el grup i l'acompanyant hi són.
+  function setGroupHours(codi, from, to) {
+    if (!state.canWrite || state.dayStatus === 'closed' || !state.grupsFora.has(codi)) return;
+    const options = outingHourOptions();
+    const first = options[0]?.start;
+    const last = options[options.length - 1]?.end;
+    let start = from || first;
+    let end = to || last;
+    if (minutesFromHour(end) <= minutesFromHour(start)) {
+      end = options.find((item) => item.start === start)?.end || last;
+    }
+    const exclusions = releasedSelectionExclusions();
+    if (!start || !end || (start === first && end === last)) state.grupHores.delete(codi);
+    else state.grupHores.set(codi, { from: start, to: end });
+    refreshAutomaticReleasedSelections(exclusions);
+    syncOutingAbsences();
     renderGroupPicker();
     commitCoverageEdit();
     renderReleasedList();
@@ -2943,7 +3030,9 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     const completeGroups = new Set(Array.from(state.grupsFora).filter((groupId) => !state.partialGroups.has(groupId)));
     const companions = allCompanionTeacherIds();
     return new Set(groupTeachingBlocksForGroup(codi, dia)
-      .filter((block) => !companions.has(block.placa) && block.grups.every((groupId) => completeGroups.has(groupId)))
+      .filter((block) => !companions.has(block.placa) && block.grups.every((groupId) => (
+        completeGroups.has(groupId) && hourInOutingWindow(block.hora, outingWindow(groupId))
+      )))
       .map((block) => groupProfessorKey(block.hora, block.placa)));
   }
 
@@ -3131,7 +3220,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
         id: String(groupId),
         label: labels.get(String(groupId)) || String(groupId),
         partial: state.partialGroups.has(groupId),
-        ...(groupDaySpan(state.sessions, groupId, day) || {}),
+        // L'horari triat per a la sortida o, si no n'hi ha, el del grup aquell dia.
+        ...(outingWindow(groupId) || groupDaySpan(state.sessions, groupId, day) || {}),
       }))
       .sort((a, b) => a.label.localeCompare(b.label, 'ca', { numeric: true }));
   }
@@ -3185,7 +3275,9 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
         if (input.checked && item) {
           state.absencies.set(item.id, item);
           state.outingAbsenceIds.delete(item.id);
+          state.outingDismissed.delete(item.id);
         } else {
+          dismissOutingAbsence(input.dataset.absence);
           state.absencies.delete(input.dataset.absence);
           state.assignacions.delete(input.dataset.absence);
           state.assignmentSources.delete(input.dataset.absence);
@@ -3286,6 +3378,13 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   // Restaurar-la és una edició més (es desa amb la comprovació de conflictes).
   const UNDO_TIMEOUT = 8000;
 
+  // Una absència d'acompanyant que es treu a mà queda treta: no la torna a posar la sortida.
+  function dismissOutingAbsence(absenceId) {
+    if (!state.outingAbsenceIds.has(absenceId)) return;
+    state.outingAbsenceIds.delete(absenceId);
+    state.outingDismissed.add(absenceId);
+  }
+
   function captureDayEdits() {
     return {
       date: state.date,
@@ -3295,6 +3394,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       comentaris: new Map(state.comentaris),
       cancelledAssignments: new Set(state.cancelledAssignments),
       overriddenCoTeacherAssignments: new Set(state.overriddenCoTeacherAssignments),
+      outingAbsenceIds: new Set(state.outingAbsenceIds),
+      outingDismissed: new Set(state.outingDismissed),
     };
   }
 
@@ -3320,7 +3421,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       state[key].clear();
       snapshot[key].forEach((value, entry) => state[key].set(entry, value));
     });
-    ['cancelledAssignments', 'overriddenCoTeacherAssignments'].forEach((key) => {
+    ['cancelledAssignments', 'overriddenCoTeacherAssignments', 'outingAbsenceIds', 'outingDismissed'].forEach((key) => {
+      if (!snapshot[key]) return;
       state[key].clear();
       snapshot[key].forEach((value) => state[key].add(value));
     });
@@ -3524,6 +3626,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
         const snapshot = captureDayEdits();
         const absenceIds = (button.dataset.removeAbsences || button.dataset.removeAbsence).split(',').filter(Boolean);
         absenceIds.forEach((absenceId) => {
+          dismissOutingAbsence(absenceId);
           state.absencies.delete(absenceId);
           state.assignacions.delete(absenceId);
           state.assignmentSources.delete(absenceId);
@@ -4134,11 +4237,10 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       });
     });
 
-    // Qui acompanya una sortida és fora tot el dia: no pot cobrir cap hora, tampoc
-    // les que tenia lliures (on sortiria com a «ni G ni alliberat»).
-    const companions = allCompanionTeacherIds();
+    // Qui acompanya una sortida no pot cobrir cap hora mentre dura, tampoc les que tenia
+    // lliures (on sortiria com a «ni G ni alliberat»). Fora de l'horari de la sortida, sí.
     candidates.forEach((candidate) => {
-      if (!companions.has(candidate.placa)) return;
+      if (!companionOutAt(candidate.placa, hora)) return;
       candidate.unavailable = true;
       candidate.outing = true;
     });
@@ -4252,6 +4354,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       date: state.date,
       groupsOut: completeGroups,
       enabledTeachersByGroup: releasedTeachers,
+      windows: state.grupHores,
     })
       .sort(sortCoverageItems);
   }
@@ -4261,13 +4364,30 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     return new Set(Array.from(state.grupsFora).filter((groupId) => !state.partialGroups.has(groupId)));
   }
 
+  // Horari de la sortida d'un grup ({ from, to }); sense horari, tot el dia.
+  function outingWindow(groupId) {
+    return state.grupHores.get(groupId) || null;
+  }
+
+  // Hores en què un acompanyant és fora: les de les sortides dels grups que acompanya.
+  function companionOutAt(teacherId, hora) {
+    for (const [groupId, keys] of state.grupProfessorsFora) {
+      if (!Array.from(keys).some((key) => key.split('|').slice(1).join('|') === teacherId)) continue;
+      if (hourInOutingWindow(hora, outingWindow(groupId))) return true;
+    }
+    return false;
+  }
+
   // Una classe amb tots els grups fora del centre no es fa: no cal cobrir-la, falti qui falti.
+  // Fora de l'horari de la sortida, el grup hi és i la classe es fa.
   function classWithGroupsOut(item, groupsOut = completeGroupsOut()) {
     if (!groupsOut.size || !item || isGuardiaItem(item)) return false;
     const groups = item.grups?.length
       ? item.grups
       : Array.from(new Set((item.sessions || []).map((session) => session.grup).filter(Boolean)));
-    return groups.length > 0 && groups.every((groupId) => groupsOut.has(groupId));
+    return groups.length > 0 && groups.every((groupId) => (
+      groupsOut.has(groupId) && hourInOutingWindow(item.hora, outingWindow(groupId))
+    ));
   }
 
   // Si el grup ja no hi és, qui cobria aquella classe queda lliure.
@@ -4282,8 +4402,9 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     });
   }
 
-  // Qui acompanya una sortida falta tot el dia: s'han de cobrir les seves classes amb grups
+  // Qui acompanya una sortida falta mentre dura: s'han de cobrir les seves classes amb grups
   // que es queden al centre (o que surten només en part), però no les dels grups que ha tret.
+  // Les que s'han tret a mà no es tornen a afegir.
   function syncOutingAbsences() {
     const accompanyingTeachers = new Set();
     state.grupProfessorsFora.forEach((keys) => keys.forEach((key) => accompanyingTeachers.add(key.split('|').slice(1).join('|'))));
@@ -4291,7 +4412,12 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     const groupsOut = completeGroupsOut();
     const items = Array.from(accompanyingTeachers).flatMap((teacherId) => parser.agruparSessionsCobertura(
       state.sessions.filter((session) => session.placa === teacherId && session.dia === day && isMeaningfulSession(session)),
-    ).filter((item) => isAbsenceSelectable(item) && !classWithGroupsOut(item, groupsOut)));
+    ).filter((item) => (
+      isAbsenceSelectable(item)
+      && companionOutAt(teacherId, item.hora)
+      && !classWithGroupsOut(item, groupsOut)
+      && !state.outingDismissed.has(item.id)
+    )));
     const current = new Set(items.map((item) => item.id));
     const previous = new Set(state.outingAbsenceIds);
     // Les classes que continuen sent d'un acompanyant conserven qui les cobreix i
@@ -4337,6 +4463,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     const dia = diaXmlSeleccionat();
     Array.from(state.absencies.entries()).forEach(([id, item]) => {
       if (item.placa === state.professor && item.dia === dia) {
+        dismissOutingAbsence(id);
         state.absencies.delete(id);
         state.assignacions.delete(id);
         state.assignmentSources.delete(id);

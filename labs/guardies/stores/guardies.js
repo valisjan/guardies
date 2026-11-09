@@ -54,6 +54,10 @@ export const useGuardiesStore = defineStore('guardies', {
     grupProfessorsAlliberats: new Map(),
     partialGroups: new Set(),
     outingAbsenceIds: new Set(),
+    // Horari de cada grup de sortida ({ from, to }); sense entrada, tot el dia.
+    grupHores: new Map(),
+    // Absències d'acompanyant que s'han tret a mà: no es tornen a afegir.
+    outingDismissed: new Set(),
     // Absències desades que l'horari carregat no conté (p. ex. després de pujar
     // un GPU001 nou). Es conserven amb la seva assignació i observació perquè cap
     // desament les esborri: id -> { assignment, comment }.
@@ -126,6 +130,8 @@ export const useGuardiesStore = defineStore('guardies', {
       this.grupProfessorsAlliberats.clear();
       this.partialGroups.clear();
       this.outingAbsenceIds.clear();
+      this.grupHores.clear();
+      this.outingDismissed.clear();
     },
     clearDayContext() {
       this.clearAbsencePlan();

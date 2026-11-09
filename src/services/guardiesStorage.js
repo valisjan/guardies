@@ -1417,6 +1417,7 @@ export async function saveGuardiesDay(cursId, date, payload, expectedRevision = 
     publishedAt: String(payload.publishedAt || ''),
     closedAt: String(payload.closedAt || ''),
     countedAssignments: Array.isArray(payload.countedAssignments) ? payload.countedAssignments.filter(Boolean) : [],
+    ...outingExtras(payload),
   };
   if (E2E_AUTH_BYPASS) {
     const data = getE2EData(cursId);
@@ -1574,6 +1575,38 @@ export async function transitionGuardiesDay(cursId, date, action, { guardHistory
   });
 }
 
+// Horaris de sortida per grup ({ from, to } amb hores «h:mm»); res que no ho sigui.
+function cleanGroupHours(value) {
+  if (!value || typeof value !== 'object') return {};
+  const hour = (text) => (/^\d{1,2}:\d{2}$/.test(String(text || '')) ? String(text) : '');
+  return Object.fromEntries(Object.entries(value)
+    .map(([groupId, window]) => [groupId, { from: hour(window?.from), to: hour(window?.to) }])
+    .filter(([groupId, window]) => groupId && window.from && window.to));
+}
+
+// Camps nous de les sortides: només hi són si tenen contingut, perquè les jornades
+// sense horaris es desin igual que abans.
+function outingExtras(source) {
+  const groupHours = cleanGroupHours(source?.groupHours);
+  const outingDismissed = Array.from(new Set(source?.outingDismissed || [])).filter(Boolean);
+  return {
+    ...(Object.keys(groupHours).length ? { groupHours } : {}),
+    ...(outingDismissed.length ? { outingDismissed } : {}),
+  };
+}
+
+// En copiar una sortida, cada grup copiat s'endú el seu horari (o cap, si és tot el dia).
+function mergedGroupHours(current, patch, groups) {
+  const merged = { ...cleanGroupHours(current?.groupHours) };
+  const copied = cleanGroupHours(patch?.groupHours);
+  groups.forEach((groupId) => {
+    if (copied[groupId]) merged[groupId] = copied[groupId];
+    else delete merged[groupId];
+  });
+  // Si la jornada no en tenia i no se n'hi copia cap, el camp no s'afegeix.
+  return Object.keys(merged).length || current?.groupHours ? { groupHours: merged } : {};
+}
+
 export async function mergeGuardiesDayPlan(cursId, date, patch) {
   const additions = Array.from(new Set(patch.absenceIds || [])).filter(Boolean);
   const groups = Array.from(new Set(patch.groupsOut || [])).filter(Boolean);
@@ -1596,6 +1629,7 @@ export async function mergeGuardiesDayPlan(cursId, date, patch) {
       groupTeachers: { ...(current.groupTeachers || {}), ...(patch.groupTeachers || {}) },
       groupReleasedTeachers: { ...(current.groupReleasedTeachers || {}), ...(patch.groupReleasedTeachers || {}) },
       partialGroups: Array.from(new Set([...(current.partialGroups || []).filter((groupId) => !completeGroups.has(groupId)), ...partialGroups])),
+      ...mergedGroupHours(current, patch, groups),
       revision: (Number(current.revision) || 0) + 1,
       clientUpdatedAt: new Date().toISOString(),
     };
@@ -1620,6 +1654,7 @@ export async function mergeGuardiesDayPlan(cursId, date, patch) {
       groupTeachers: { ...(current.groupTeachers || {}), ...(patch.groupTeachers || {}) },
       groupReleasedTeachers: { ...(current.groupReleasedTeachers || {}), ...(patch.groupReleasedTeachers || {}) },
       partialGroups: Array.from(new Set([...(current.partialGroups || []).filter((groupId) => !completeGroups.has(groupId)), ...partialGroups])),
+      ...mergedGroupHours(current, patch, groups),
       revision: (Number(current.revision) || 0) + 1,
       clientUpdatedAt: new Date().toISOString(),
       updatedAt: serverTimestamp(),

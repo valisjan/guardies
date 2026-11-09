@@ -1837,6 +1837,46 @@ test.describe('Guàrdies: comportament existent', () => {
     expect(await absences()).toEqual(before);
   });
 
+  test('una sortida d\'unes hores només allibera i treu l\'acompanyant dins d\'aquest horari', async ({ page }) => {
+    await openGuardies(page);
+    await uploadConfiguration(page);
+    await page.getByRole('tab', { name: 'Grup de sortida' }).click();
+    await page.locator('#group-search').selectOption('10');
+    const hours = page.locator('[data-outing-hours="10"]');
+    await hours.getByLabel('Hora d\'inici de la sortida').selectOption('8:55');
+    await hours.getByLabel('Hora de tornada de la sortida').selectOption('10:45');
+    await page.locator('[data-add-group-companion="10"]').selectOption('3');
+
+    // Adell té classe amb 1ESO-A a les 8:00 (el grup encara hi és) i a les 8:55 (ja ha sortit).
+    const released = (hora) => page.locator(`[data-group-released="10"][value="${hora}|1"]`);
+    await expect(released('8:55')).toBeEnabled();
+    await expect(released('8:55')).toBeChecked();
+    await expect(released('8:00')).toBeDisabled();
+    await expect(page.locator('.group-teacher').filter({ has: released('8:00') })).toContainText('Fora de l’horari de la sortida');
+
+    // L'acompanyant (Sanz, amb G a les 8:00 i a les 8:55) només falta mentre dura la sortida.
+    const outing = () => page.evaluate(async () => {
+      const { useGuardiesStore } = await import('/labs/guardies/stores/guardies.js');
+      return Array.from(useGuardiesStore().outingAbsenceIds).sort();
+    });
+    await expect.poll(outing).toEqual(['3|1|8:55|||G']);
+    await expect(page.locator('#outings-line [data-outing-group="10"]')).toHaveText('1ESO-A de 8:55 a 10:45');
+
+    // Si s'esborra a mà, no torna en tocar la sortida ni en tornar a obrir el dia.
+    await page.locator('#coverage-list [data-remove-absence="3|1|8:55|||G"]').click();
+    await page.locator('[data-group-complete="10"]').uncheck();
+    await page.locator('[data-group-complete="10"]').check();
+    await expect.poll(outing).toEqual([]);
+    await expect.poll(() => page.evaluate(() => {
+      const day = JSON.parse(localStorage.getItem('quota-e2e-guardies:e2e-2026')).days['2026-09-07'];
+      return { hours: day.groupHours, dismissed: day.outingDismissed };
+    })).toEqual({ hours: { 10: { from: '8:55', to: '10:45' } }, dismissed: ['3|1|8:55|||G'] });
+    await page.reload();
+    await page.getByRole('tab', { name: 'Grup de sortida' }).click();
+    await expect(page.locator('[data-outing-hours="10"]').getByLabel('Hora d\'inici de la sortida')).toHaveValue('8:55');
+    await expect.poll(outing).toEqual([]);
+  });
+
   test('una sortida completa allibera professorat i els acompanyants generen absències', async ({ page }) => {
     await openGuardies(page);
     await uploadConfiguration(page);
