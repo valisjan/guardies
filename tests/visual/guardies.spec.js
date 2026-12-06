@@ -180,14 +180,18 @@ test.describe('Guàrdies: comportament existent', () => {
     await page.addInitScript(() => {
       localStorage.setItem('quota-e2e-guardies:e2e-2026', JSON.stringify({ publicDays: {
         '2026-09-07': { date: '2026-09-07', status: 'published', hours: [{
-          label: '1a hora', rows: [{ absent: 'Anna', group: '1ESO-A', assigned: 'Joan', comment: 'Biblioteca' }],
+          label: '1a hora', rows: [{ absent: 'Anna', group: '1ESO-A', assigned: 'Joan', comment: 'Biblioteca <img src=x onerror="window.__xss = 1">' }],
         }], groupsOut: [] },
       } }));
     });
     await page.goto('/?vista=professor&data=2026-09-07');
     await expect(page.locator('#workspace')).toBeVisible();
     await expect(page.locator('.readonly-assignment')).toHaveText('Joan');
-    await expect(page.locator('#coverage-list')).toContainText('Biblioteca');
+    await expect(page.locator('#public-sheet')).toContainText('Biblioteca');
+    // El text de la jornada es mostra com a text: cap etiqueta s'executa.
+    await expect(page.locator('#public-sheet .coverage-comment-cell')).toHaveText('Biblioteca <img src=x onerror="window.__xss = 1">');
+    await expect(page.locator('#public-sheet img')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__xss)).toBeUndefined();
     expect(await page.evaluate(async () => {
       const { useGuardiesStore } = await import('/labs/guardies/stores/guardies.js');
       const state = useGuardiesStore();
@@ -1937,8 +1941,8 @@ test.describe('Guàrdies: comportament existent', () => {
     await expect(adminLine.locator('[data-outing-group="10"]')).toHaveText(/^1ESO-A de \d{1,2}:\d{2} a \d{1,2}:\d{2}$/);
     const adminText = await adminLine.locator('[data-outing-group="10"]').textContent();
     await page.getByRole('link', { name: 'Professorat', exact: true }).click();
-    const teacherLine = page.locator('#outings-line .outings-line');
-    await expect(teacherLine).toContainText('Sortides complementàries:');
+    const teacherLine = page.locator('.public-top-line .outings-line');
+    await expect(teacherLine).toContainText('Sortides complementàries: 1ESO-A');
     await expect(teacherLine.locator('[data-outing-group="10"]')).toHaveText(adminText);
   });
 
@@ -2730,16 +2734,16 @@ test.describe('Guàrdies: revisió visual', () => {
     await expect(page.locator('#day-status-action')).toHaveText('Tanca jornada');
     await page.goto('/?data=2026-09-07&vista=professor');
 
-    const current = page.locator('#coverage-list .coverage-session.is-current');
+    const current = page.locator('#public-sheet .coverage-session.is-current');
     await expect(current).toHaveCount(1);
     await expect(current).toContainText('1a hora');
     await expect(current.locator('.now-badge')).toHaveText('Ara');
-    await expect(page.locator('#coverage-list .coverage-session').filter({ hasText: '2a hora' }).locator('.session-pending')).toHaveText('1 sense cobrir');
+    await expect(page.locator('#public-sheet .coverage-session').filter({ hasText: '2a hora' }).locator('.session-pending')).toHaveText('1 sense cobrir');
     // L'etiqueta diu qui es fa càrrec, sense cap G al costat del nom.
     await expect(page.locator('.public-row .status-label').first()).toHaveText('Queden amb el seu grup');
     // Sense zones de pati ni grups de sortida no queda cap capsa buida.
-    await expect(page.locator('#coverage-list .pati-session')).toHaveCount(0);
-    await expect(page.locator('#outings-line .outings-line')).toHaveCount(0);
+    await expect(page.locator('#public-sheet .pati-session')).toHaveCount(0);
+    await expect(page.locator('.public-top-line .outings-line')).toHaveCount(0);
     expect(await tinyTexts(page)).toEqual([]);
   });
 
@@ -2779,11 +2783,11 @@ test.describe('Guàrdies: revisió visual', () => {
     // L'horari de prova és curt: espai a sota perquè l'hora en curs pugui pujar fins a dalt.
     await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
-      style.textContent = '#coverage-list { padding-bottom: 1600px !important; }';
+      style.textContent = '#public-sheet { padding-bottom: 1600px !important; }';
       document.head.append(style);
     }));
     await page.goto('/?data=2026-09-07&vista=professor');
-    const current = page.locator('#coverage-list .coverage-session.is-current');
+    const current = page.locator('#public-sheet .coverage-session.is-current');
     await expect(current).toContainText('2a hora');
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
     const position = await current.evaluate((node) => ({
@@ -2850,7 +2854,7 @@ test.describe('Guàrdies: avís del dia i veure com a', () => {
     ))).toBe('Claustre a les 14:00 a la biblioteca');
 
     await page.goto('/?data=2026-09-07&vista=professor');
-    const notice = page.locator('#outings-line .day-notice');
+    const notice = page.locator('.public-top-line .day-notice');
     await expect(notice).toContainText('Avís del dia');
     await expect(notice).toContainText('Claustre a les 14:00 a la biblioteca');
     // Fix a dalt: continua a la vista en baixar.

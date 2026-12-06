@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useGuardiesStore } from '../stores/guardies.js';
 import { mergeSharedClassroomAbsences } from '../../../src/modules/guardies/domain/day.js';
+import GuardiesPublicSheet from './GuardiesPublicSheet.vue';
+import GuardiesPublicTopLine from './GuardiesPublicTopLine.vue';
 
 const store = useGuardiesStore();
 const { absencies, assignacions, sessions, canWrite, dayStatus } = storeToRefs(store);
@@ -40,7 +42,9 @@ onBeforeUnmount(() => window.removeEventListener('guardies:auto-assign-result', 
       </div>
       <p id="print-date-label"></p>
     </div>
-    <div id="outings-line" class="outings-line-slot"></div>
+    <!-- Gestió: la línia i el full els pinta main.js. Professorat: components Vue. -->
+    <div v-show="canWrite" id="outings-line" class="outings-line-slot"></div>
+    <GuardiesPublicTopLine v-if="!canWrite" />
     <div class="day-panel-head no-print">
       <div>
         <p class="kicker">Full de guàrdies</p>
@@ -51,6 +55,7 @@ onBeforeUnmount(() => window.removeEventListener('guardies:auto-assign-result', 
         <span v-if="autoAssignmentFeedback" class="auto-assignment-feedback" :class="`is-${autoAssignmentFeedbackKind}`" role="status" aria-live="polite">{{ autoAssignmentFeedback }}</span>
       </div>
     </div>
-    <div id="coverage-list" class="coverage-list"></div>
+    <div v-show="canWrite" id="coverage-list" class="coverage-list"></div>
+    <GuardiesPublicSheet v-if="!canWrite" />
   </section>
 </template>
