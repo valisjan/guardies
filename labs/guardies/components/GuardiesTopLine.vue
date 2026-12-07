@@ -1,15 +1,15 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { storeToRefs } from 'pinia';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { outingDetail } from '../../../src/modules/guardies/domain/public-sheet.js';
-import { useGuardiesStore } from '../stores/guardies.js';
 
-// Vista del professorat: línia fixa sota la barra superior amb l'avís del dia i les
-// sortides complementàries. La seva alçada (--outings-line-height) col·loca a sota el
+// Línia fixa sota la barra superior amb l'avís del dia i les sortides complementàries.
+// A la gestió mostra l'avís tal com el veurà el professorat; a la vista del professorat,
+// el de la jornada publicada. La seva alçada (--outings-line-height) col·loca a sota el
 // resum de les guàrdies pròpies, que en mòbil també queda fix.
-const { publicDay } = storeToRefs(useGuardiesStore());
-const notice = computed(() => String(publicDay.value?.notice || '').trim());
-const outings = computed(() => (Array.isArray(publicDay.value?.groupsOut) ? publicDay.value.groupsOut : []));
+const props = defineProps({
+  notice: { type: String, default: '' },
+  outings: { type: Array, default: () => [] },
+});
 
 const line = ref(null);
 let observer = null;
@@ -30,15 +30,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="line" class="outings-line-slot public-top-line">
-    <p v-if="notice" class="day-notice no-print" role="note">
+  <div ref="line" class="outings-line-slot">
+    <p v-if="props.notice.trim()" class="day-notice no-print" role="note">
       <strong class="day-notice-title">Avís del dia</strong>
-      <span class="day-notice-text">{{ notice }}</span>
+      <span class="day-notice-text">{{ props.notice.trim() }}</span>
     </p>
-    <p v-if="outings.length" class="outings-line">
+    <p v-if="props.outings.length" class="outings-line">
       <!-- Vue treu l'espai entre etiquetes: es posa explícitament. -->
       <span class="outings-line-title">Sortides complementàries:</span>{{ ' ' }}
-      <template v-for="(group, index) in outings" :key="group.id">
+      <template v-for="(group, index) in props.outings" :key="group.id">
         <span v-if="index" class="outing-separator" aria-hidden="true"> · </span>
         <span class="outing-item" :data-outing-group="group.id"><strong>{{ group.label }}</strong>{{ outingDetail(group) }}</span>
       </template>

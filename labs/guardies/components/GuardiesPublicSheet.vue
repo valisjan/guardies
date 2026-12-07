@@ -61,7 +61,15 @@ watch([visible, () => model.value.current, courseId, date], async () => {
   const first = String(publicDay.value?.hours?.[0]?.key ?? '');
   if (current === first || !window.matchMedia('(max-width: 820px)').matches) return;
   await nextTick();
-  window.requestAnimationFrame(() => scrollToHour(current, 'auto'));
+  window.requestAnimationFrame(() => {
+    scrollToHour(current, 'auto');
+    // Si la lletra o la línia de dalt acaben de carregar i mouen el full, es torna a
+    // col·locar, sempre que ningú no s'hagi desplaçat mentrestant.
+    const placed = window.scrollY;
+    document.fonts?.ready?.then(() => window.requestAnimationFrame(() => {
+      if (Math.abs(window.scrollY - placed) < 2) scrollToHour(current, 'auto');
+    }));
+  });
 }, { immediate: true });
 </script>
 
@@ -105,7 +113,7 @@ watch([visible, () => model.value.current, courseId, date], async () => {
             :class="{ absent: zone.absent, 'is-mine': zone.mine }"
           >
             <strong class="pati-zone-name">{{ zone.name }}</strong>
-            <span class="pati-teacher-name">{{ zone.teacher }}<template v-if="zone.mine"> <span class="mine-chip">Tu</span></template></span>
+            <span class="pati-teacher-name">{{ zone.teacher }}<template v-if="zone.mine">{{ ' ' }}<span class="mine-chip">Tu</span></template></span>
             <small v-if="zone.absent" class="pati-absence-badge">Absent</small>
           </article>
         </div>
@@ -130,7 +138,7 @@ watch([visible, () => model.value.current, courseId, date], async () => {
           </div>
           <div class="coverage-assignment-cell">
             <span class="cell-kicker status-label">{{ row.statusLabel }}</span>
-            <strong class="readonly-assignment" :class="{ assigned: row.assigned, pending: !row.assigned && row.status === 'open' }">{{ row.cover }}<template v-if="row.mine"> <span class="mine-chip">Tu</span></template></strong>
+            <strong class="readonly-assignment" :class="{ assigned: row.assigned, pending: !row.assigned && row.status === 'open' }">{{ row.cover }}<template v-if="row.mine">{{ ' ' }}<span class="mine-chip">Tu</span></template></strong>
           </div>
           <div v-if="row.comment" class="coverage-comment-cell">{{ row.comment }}</div>
         </article>

@@ -2909,3 +2909,83 @@ test.describe('Guàrdies: avís del dia i veure com a', () => {
     await expect(picker).toHaveValue('');
   });
 });
+
+// El full de gestió és un component Vue: el que abans garantia keyedDom.js (no perdre el
+// focus ni el text mentre es repinta, ni trepitjar una composició) es prova aquí.
+test.describe('Guàrdies: full de gestió en Vue', () => {
+  async function adellAllDay(page) {
+    await openGuardies(page);
+    await uploadConfiguration(page);
+    await page.locator('#professor-search').fill('ADELL');
+    await page.locator('#professor-results [data-professor]').first().click();
+    await page.locator('#add-all-hours').click();
+    await expect(page.locator('#coverage-list [data-assignacio]').first()).toBeVisible();
+  }
+
+  // Ids de dues files del full: la primera i la darrera.
+  const rowIds = (page) => page.locator('#coverage-list [data-coverage-row]').evaluateAll((rows) => [
+    rows[0].dataset.coverageRow, rows.at(-1).dataset.coverageRow,
+  ]);
+
+  const editFromElsewhere = (page, id, text) => page.evaluate(async ({ id, text }) => {
+    const store = (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore();
+    store.comentaris.set(id, text);
+    window.dispatchEvent(new CustomEvent('guardies:day-edited'));
+  }, { id, text });
+
+  test('escriure una observació no perd el focus, el cursor ni el text quan el full es torna a pintar', async ({ page }) => {
+    await adellAllDay(page);
+    const [firstId, lastId] = await rowIds(page);
+    const editor = page.locator(`#coverage-list [data-comment="${firstId}"]`);
+    await editor.click();
+    await editor.pressSequentially('Feina a la plataforma ');
+    await editFromElsewhere(page, lastId, 'Canvi d’una altra sessió');
+    // L'altra fila mostra el canvi; la que s'escriu conserva focus, text (amb l'espai) i cursor.
+    await expect(page.locator(`#coverage-list [data-comment="${lastId}"]`)).toHaveValue('Canvi d’una altra sessió');
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('Feina a la plataforma ');
+    await editor.pressSequentially('i llibre');
+    await expect(editor).toHaveValue('Feina a la plataforma i llibre');
+    await expect.poll(() => page.evaluate(async (id) => (
+      (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore().comentaris.get(id)
+    ), firstId)).toBe('Feina a la plataforma i llibre');
+    // La versió impresa segueix el text mentre s'escriu.
+    await expect(page.locator(`#coverage-list [data-comment-print="${firstId}"]`)).toHaveText('Feina a la plataforma i llibre');
+  });
+
+  test('durant la composició d’un caràcter un canvi de fora no toca el camp, i en acabar es desa el que s’ha escrit', async ({ page }) => {
+    await adellAllDay(page);
+    const [firstId] = await rowIds(page);
+    const editor = page.locator(`#coverage-list [data-comment="${firstId}"]`);
+    await editor.focus();
+    await editor.evaluate((node) => {
+      node.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      node.value = 'Composici';
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await editFromElsewhere(page, firstId, 'Remot');
+    await expect(editor).toHaveValue('Composici');
+    await editor.evaluate((node) => {
+      node.value = 'Composició';
+      node.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    });
+    await expect(editor).toHaveValue('Composició');
+    await expect.poll(() => page.evaluate(async (id) => (
+      (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore().comentaris.get(id)
+    ), firstId)).toBe('Composició');
+  });
+
+  test('una jornada tancada bloqueja tots els controls del full', async ({ page }) => {
+    await adellAllDay(page);
+    await page.evaluate(async () => {
+      const store = (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore();
+      store.dayStatus = 'closed';
+      window.dispatchEvent(new CustomEvent('guardies:legacy-render'));
+    });
+    const sheet = page.locator('#coverage-list');
+    await expect(sheet.locator('[data-comment]').first()).toBeDisabled();
+    await expect(sheet.locator('.day-notice-editor textarea')).toBeDisabled();
+    await expect(sheet.locator('[data-assignacio]').first()).toBeDisabled();
+    await expect(sheet.locator('[data-remove-absence]').first()).toBeDisabled();
+  });
+});

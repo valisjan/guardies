@@ -98,6 +98,12 @@ export const useGuardiesStore = defineStore('guardies', {
     unclosedDays: [],
     // Resum de la jornada per a la capçalera: files que necessiten cobertura.
     coverageSummary: { open: 0, covered: 0, outings: 0 },
+    // Full de gestió: el model (hores, files, pati) que calcula main.js i pinta
+    // GuardiesCoverageSheet, i les accions que aquest component crida.
+    coverageSheet: null,
+    sheetActions: null,
+    // Sortides del dia per a la línia fixa de dalt de la gestió.
+    adminOutings: [],
     // Guardat automàtic aturat per un ritme d'escriptures impropi d'una persona.
     autoSavePaused: false,
     // Avís amb "Desfés" després d'una acció que esborra o canvia molt: { id, message }.

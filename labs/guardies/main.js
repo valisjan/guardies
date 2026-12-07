@@ -2,14 +2,13 @@ import { markRaw } from 'vue';
 import * as parser from './horariXmlParser.js';
 import {
   NEEDS_COVER_STATUSES,
-  coverCountLabel,
+  absencesLabel,
   coverStateClass,
-  renderDayNotice,
-  renderOutingsLine,
-} from './publicDayRenderer.js';
+  substitutionsLabel,
+} from '../../src/modules/guardies/domain/public-sheet.js';
+import { DAY_NOTICE_KEY, PATI_COMMENT_KEY, SEVENTH_COMMENT_KEY } from '../../src/modules/guardies/domain/comment-keys.js';
 import { createScheduleIndex } from '../../src/modules/guardies/domain/schedule-index.js';
 import { guardHistoryGroups, guardSlotFromAssignment } from '../../src/modules/guardies/domain/guard-history.js';
-import { createKeyedRenderer } from '../../src/utils/keyedDom.js';
 import { friendlyError } from '../../src/utils/friendlyError.js';
 import { decodeUploadedText, hasEncodingDamage } from '../../src/utils/decodeText.js';
 import { GUARD_CODES_STORAGE, useGuardiesStore } from './stores/guardies.js';
@@ -70,15 +69,9 @@ import {
 import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
 
 (function initGuardiesLab() {
-  // Claus de les observacions del pati i de la 7a hora dins de «comments». Firestore
-  // rebutja els camps que comencen i acaben amb "__": amb les claus antigues, cap
-  // jornada amb aquestes observacions es podia desar. Les antigues només poden
-  // quedar en còpies locals que no es van arribar a desar.
-  const PATI_COMMENT_KEY = 'pati_observation';
+  // Claus de les observacions del pati i de la 7a hora dins de «comments» (comment-keys.js).
+  // Les antigues, amb "__", només poden quedar en còpies locals que no es van arribar a desar.
   const PATI_START = '10:45';
-  const SEVENTH_COMMENT_KEY = 'seventh_observation';
-  // Avís general del dia: el professorat i Pantalles el veuen fix a dalt del full.
-  const DAY_NOTICE_KEY = 'day_notice';
   const LEGACY_COMMENT_KEYS = { __pati_observation__: PATI_COMMENT_KEY, __seventh_observation__: SEVENTH_COMMENT_KEY };
   const LEGACY_STORAGE = {
     referenceXml: 'quota_guardies_lab_reference_xml',
@@ -198,16 +191,22 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     clearMissing: document.getElementById('clear-missing'),
     printDateLabel: document.getElementById('print-date-label'),
     scheduleGrid: document.getElementById('schedule-grid'),
-    coverageList: document.getElementById('coverage-list'),
-    outingsLine: document.getElementById('outings-line'),
     groupSearch: document.getElementById('group-search'),
     selectedGroups: document.getElementById('selected-groups'),
     releasedCount: document.getElementById('released-count'),
     releasedList: document.getElementById('released-list'),
     clearGroups: document.getElementById('clear-groups'),
   };
-  const patchCoverage = createKeyedRenderer(el.coverageList);
-  const boundCoverageControls = new WeakSet();
+  // Accions del full de gestió: GuardiesCoverageSheet les crida i aquí s'aplica el canvi
+  // a l'estat i es desa, com abans feien els listeners del DOM.
+  state.sheetActions = markRaw({
+    assign: assignFromSheet,
+    setNotDone,
+    removeAbsences,
+    updateComment,
+    commitComment: () => { if (state.dayStatus !== 'closed') scheduleDaySave(); },
+    overridePatiZone: updatePatiZoneOverride,
+  });
 
   window.addEventListener('guardies:upload-file', (event) => {
     onUploadFile(event.detail?.file, event.detail?.kind);
@@ -3125,13 +3124,10 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   function render() {
     if (state.contextReady && !state.canWrite) {
       lastCoverageView = null;
-      // La vista del professorat la pinten GuardiesPublicSheet i GuardiesPublicTopLine.
-      // Aquí només es buida el que hagi deixat el full de gestió i es posa la data impresa.
+      // La vista del professorat la pinten GuardiesPublicSheet i GuardiesTopLine.
       const visibleDay = state.dayLoaded && Boolean(state.publicDay) && state.dayPersistenceStatus !== 'loading';
       el.workspace.classList.toggle('hidden', !visibleDay);
       el.empty.classList.toggle('hidden', visibleDay);
-      if (el.coverageList.firstChild) patchCoverage('', `public:${state.courseId}`);
-      if (el.outingsLine?.innerHTML) el.outingsLine.innerHTML = '';
       el.printDateLabel.textContent = formatData(state.date);
       return;
     }
@@ -3157,16 +3153,11 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     renderReleasedList();
   }
 
-  // La línia queda fixa sota la barra; el resum de guàrdies pròpies (mòbil) es col·loca a sota.
-  function setOutingsLine(html) {
-    if (!el.outingsLine) return;
-    if (el.outingsLine.innerHTML !== html) el.outingsLine.innerHTML = html;
-    document.documentElement.style.setProperty('--outings-line-height', `${el.outingsLine.offsetHeight}px`);
-  }
-
-  // A la gestió, la línia fixa mostra l'avís tal com el veurà el professorat i les sortides.
+  // A la gestió, la línia fixa (GuardiesTopLine) mostra l'avís tal com el veurà el
+  // professorat i les sortides del dia.
   function refreshAdminTopLine() {
-    setOutingsLine(renderDayNotice(state.comentaris.get(DAY_NOTICE_KEY)) + renderOutingsLine(outingGroups()));
+    const outings = outingGroups();
+    if (JSON.stringify(outings) !== JSON.stringify(state.adminOutings)) state.adminOutings = outings;
   }
 
   function outingGroups() {
@@ -3407,6 +3398,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     autoNormalizedSignature = clean ? daySignature() : null;
   }
 
+  // Full de gestió: el model que pinta GuardiesCoverageSheet. Es recalcula amb els
+  // mateixos criteris que abans el HTML, i només quan canvien les dades.
   function renderCoverage() {
     if (state.canWrite) refreshAdminTopLine();
     // A metadata refresh or an unrelated UI action must not recalculate every
@@ -3415,7 +3408,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     const view = {
       index: scheduleIndex, reference: state.referencia, teachers: state.professoratUntis, summary: state.resum,
       signature: JSON.stringify({
-        course: state.courseId, date: state.date, day: serializableDay(),
+        course: state.courseId, date: state.date, day: serializableDay(), status: state.dayStatus,
         canWrite: state.canWrite, teacherView: state.teacherView,
         codes: Array.from(state.guardiaCodes), exclusions: Array.from(state.excludedTeacherIds),
         counts: Array.from(state.guardCounts),
@@ -3429,9 +3422,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     const coverageItems = mergeSharedClassroomAbsences({ sessions: state.sessions, absences: selectedAbsenceItems() });
     el.printDateLabel.textContent = formatData(state.date);
 
-    const warning = hasGuardiaCandidates()
-      ? ''
-      : `<div class="empty-small no-print">Marca l'activitat de guàrdia per trobar professorat disponible.</div>`;
     const selectedByHour = new Map(groupBySession(coverageItems).map((group) => [group.hora, group.items]));
     const summary = { open: 0, covered: 0, outings: state.grupsFora.size };
     coverageItems.forEach((item) => {
@@ -3448,193 +3438,95 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     const dayHours = hoursForSelectedDay();
     const teachingHours = dayHours.filter((hora) => hora !== 'PATI');
     const seventhHour = teachingHours.length >= 7 ? teachingHours[6] : '';
-    const html = warning + renderDayNoticeEditor() + dayHours.map((hora) => {
-      const items = selectedByHour.get(hora) || [];
-      const visibleItems = hora === 'PATI' ? [] : items;
-      const statuses = visibleItems.map(coverageStatus);
-      const openItems = statuses.filter((status) => status === 'open').length;
-      const substitutions = statuses.filter((status) => NEEDS_COVER_STATUSES.includes(status)).length;
-      const progress = !visibleItems.length ? (hora === 'PATI' ? '' : 'is-empty') : openItems ? 'has-open' : 'is-covered';
-      const coverState = hora === 'PATI' ? '' : coverStateClass(substitutions);
-      const countLabel = hora === 'PATI'
-        ? (items.length ? `${items.length} ${items.length === 1 ? 'absència' : 'absències'}` : 'Sense absències')
-        : coverCountLabel(items.length, substitutions);
-      return `
-      <section data-coverage-session="${escapeHtml(hora)}" class="coverage-session ${hora === 'PATI' ? 'pati-session' : ''} ${hora === seventhHour ? 'seventh-session' : ''} ${progress} ${coverState}">
-        <div class="coverage-session-head">
-          <h3>${escapeHtml(horaLabel(hora))}</h3>
-          ${openItems ? `<em class="session-pending no-print">${openItems} sense cobrir</em>` : ''}
-          <span>${countLabel}</span>
-        </div>
-        ${hora === 'PATI' ? renderPatiForDate() : ''}
-        ${visibleItems.length ? `
-          <div class="coverage-session-list">
-            <div class="coverage-table">
-              <div class="coverage-row coverage-row-head">
-                <span>Professor/a</span>
-                <span>Grup, matèria i aula</span>
-                <span>Professor/a preassignat/ada</span>
-                <span>Observacions</span>
-              </div>
-              ${visibleItems.map(renderCoverageRow).join('')}
-            </div>
-          </div>
-        ` : ''}
-        ${hora === seventhHour ? renderSeventhObservation() : ''}
-      </section>
-    `;
-    }).join('');
-    patchCoverage(html, `admin:${state.courseId}:${state.date}`);
-    bindCoverageControls();
+    state.coverageSheet = markRaw({
+      scope: `admin:${state.courseId}:${state.date}`,
+      // Sense activitat de guàrdia marcada no hi ha candidats per a cap absència.
+      warning: !hasGuardiaCandidates(),
+      hours: dayHours.map((hora) => {
+        const patio = hora === 'PATI';
+        const items = selectedByHour.get(hora) || [];
+        const visibleItems = patio ? [] : items;
+        const statuses = visibleItems.map(coverageStatus);
+        const open = statuses.filter((status) => status === 'open').length;
+        const substitutions = statuses.filter((status) => NEEDS_COVER_STATUSES.includes(status)).length;
+        const progress = !visibleItems.length ? (patio ? '' : 'is-empty') : open ? 'has-open' : 'is-covered';
+        return {
+          key: hora,
+          label: horaLabel(hora),
+          patio,
+          seventh: hora === seventhHour,
+          classes: [patio && 'pati-session', hora === seventhHour && 'seventh-session', progress, !patio && coverStateClass(substitutions)].filter(Boolean),
+          open,
+          absences: absencesLabel(items.length),
+          substitutions: !patio && items.length ? substitutionsLabel(substitutions) : '',
+          rows: visibleItems.map(coverageRowModel),
+          pati: patio ? patiModel() : null,
+        };
+      }),
+    });
     coverageDerived = null;
     lastCoverageView = view;
   }
 
-  function bindCoverageControls() {
-    const bindOnce = (node) => {
-      if (boundCoverageControls.has(node)) return false;
-      boundCoverageControls.add(node);
-      return true;
-    };
-
-    el.coverageList.querySelectorAll('[data-assignacio]').forEach((select) => {
-      if (!bindOnce(select)) return;
-      select.addEventListener('change', () => {
-        if (state.dayStatus === 'closed') return;
-        state.cancelledAssignments.delete(select.dataset.assignacio);
-        const classroomPartner = select.dataset.coTeacher || '';
-        if (select.value === classroomPartner && classroomPartner) {
-          state.overriddenCoTeacherAssignments.delete(select.dataset.assignacio);
-        } else {
-          state.overriddenCoTeacherAssignments.add(select.dataset.assignacio);
-        }
-        if (select.value) {
-          const absence = state.absencies.get(select.dataset.assignacio);
-          const candidate = absence
-            ? guardiesPerFranja(absence.dia, absence.hora, absence.placa, absence.id)
-              .find((item) => item.placa === select.value)
-            : null;
-          state.assignacions.set(select.dataset.assignacio, select.value);
-          state.assignmentSources.set(
-            select.dataset.assignacio,
-            select.value === classroomPartner
-              ? 'co-teacher'
-              : candidate?.alliberaments?.length ? 'released' : candidate?.outsideDuty ? 'other' : 'guard',
-          );
-        } else {
-          state.assignacions.delete(select.dataset.assignacio);
-          state.assignmentSources.delete(select.dataset.assignacio);
-        }
-        commitCoverageEdit();
-      });
-    });
-
-    el.coverageList.querySelectorAll('[data-clear-assignacio]').forEach((button) => {
-      if (!bindOnce(button)) return;
-      button.addEventListener('click', () => {
-        if (!state.canWrite || state.dayStatus === 'closed') return;
-        state.assignacions.delete(button.dataset.clearAssignacio);
-        state.assignmentSources.delete(button.dataset.clearAssignacio);
-        commitCoverageEdit();
-      });
-    });
-
-    el.coverageList.querySelectorAll('[data-comment]').forEach((input) => {
-      if (!bindOnce(input)) return;
-      fitCommentEditor(input);
-      input.addEventListener('input', () => {
-        fitCommentEditor(input);
-        if (state.dayStatus === 'closed') return;
-        updateComment(input.dataset.comment, input.value, { typing: true });
-        const preset = Array.from(el.coverageList.querySelectorAll('[data-comment-preset]'))
-          .find((node) => node.dataset.commentPreset === input.dataset.comment);
-        if (preset) preset.value = '';
-      });
-      // En sortir del camp, el text ja és definitiu: es desa sense esperar.
-      input.addEventListener('change', () => {
-        if (state.dayStatus !== 'closed') scheduleDaySave();
-      });
-    });
-
-    el.coverageList.querySelectorAll('[data-comment-preset]').forEach((select) => {
-      if (!bindOnce(select)) return;
-      select.addEventListener('change', () => {
-        if (state.dayStatus === 'closed' || !select.value) return;
-        const input = Array.from(el.coverageList.querySelectorAll('[data-comment]'))
-          .find((node) => node.dataset.comment === select.dataset.commentPreset);
-        const phrase = select.value.trim();
-        const current = input?.value.trim() || '';
-        const alreadyIncluded = current.split(/\s+·\s+/)
-          .some((part) => normalizeSearch(part) === normalizeSearch(phrase));
-        const next = alreadyIncluded ? current : [current, phrase].filter(Boolean).join(' · ');
-        if (input) {
-          input.value = next;
-          fitCommentEditor(input);
-        }
-        select.value = '';
-        updateComment(select.dataset.commentPreset, next);
-      });
-    });
-
-    el.coverageList.querySelectorAll('[data-remove-absence]').forEach((button) => {
-      if (!bindOnce(button)) return;
-      button.addEventListener('click', () => {
-        if (state.dayStatus === 'closed') return;
-        const snapshot = captureDayEdits();
-        const absenceIds = (button.dataset.removeAbsences || button.dataset.removeAbsence).split(',').filter(Boolean);
-        absenceIds.forEach((absenceId) => {
-          dismissOutingAbsence(absenceId);
-          state.absencies.delete(absenceId);
-          state.assignacions.delete(absenceId);
-          state.assignmentSources.delete(absenceId);
-          state.comentaris.delete(absenceId);
-          state.cancelledAssignments.delete(absenceId);
-          state.overriddenCoTeacherAssignments.delete(absenceId);
-        });
-        renderSchedule();
-        commitCoverageEdit();
-        offerUndo(absenceIds.length === 1 ? "S'ha eliminat l'absència." : `S'han eliminat ${absenceIds.length} absències.`, snapshot);
-      });
-    });
-
-    el.coverageList.querySelectorAll('[data-pati-zone-override]').forEach((select) => {
-      if (!bindOnce(select)) return;
-      select.addEventListener('change', () => updatePatiZoneOverride(select));
-    });
-    el.coverageList.querySelectorAll('[data-cancel-assignment]').forEach((input) => {
-      if (!bindOnce(input)) return;
-      input.addEventListener('change', () => {
-        if (state.dayStatus === 'closed') return;
-        if (input.checked) state.cancelledAssignments.add(input.dataset.cancelAssignment);
-        else state.cancelledAssignments.delete(input.dataset.cancelAssignment);
-        commitCoverageEdit();
-      });
-    });
+  function assignFromSheet(absenceId, value, classroomPartner = '') {
+    if (state.dayStatus === 'closed') return;
+    state.cancelledAssignments.delete(absenceId);
+    if (value === classroomPartner && classroomPartner) {
+      state.overriddenCoTeacherAssignments.delete(absenceId);
+    } else {
+      state.overriddenCoTeacherAssignments.add(absenceId);
+    }
+    if (value) {
+      const absence = state.absencies.get(absenceId);
+      const candidate = absence
+        ? guardiesPerFranja(absence.dia, absence.hora, absence.placa, absence.id)
+          .find((item) => item.placa === value)
+        : null;
+      state.assignacions.set(absenceId, value);
+      state.assignmentSources.set(
+        absenceId,
+        value === classroomPartner
+          ? 'co-teacher'
+          : candidate?.alliberaments?.length ? 'released' : candidate?.outsideDuty ? 'other' : 'guard',
+      );
+    } else {
+      state.assignacions.delete(absenceId);
+      state.assignmentSources.delete(absenceId);
+    }
+    commitCoverageEdit();
   }
 
-  const supportsFieldSizing = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
-
-  function fitCommentEditor(textarea) {
-    if (supportsFieldSizing || !textarea.closest('.comment-editor')) return;
-    textarea.style.height = 'auto';
-    textarea.style.height = `${textarea.scrollHeight + 2}px`;
+  function setNotDone(absenceId, checked) {
+    if (state.dayStatus === 'closed') return;
+    if (checked) state.cancelledAssignments.add(absenceId);
+    else state.cancelledAssignments.delete(absenceId);
+    commitCoverageEdit();
   }
 
+  function removeAbsences(absenceIds) {
+    if (state.dayStatus === 'closed' || !absenceIds?.length) return;
+    const snapshot = captureDayEdits();
+    absenceIds.forEach((absenceId) => {
+      dismissOutingAbsence(absenceId);
+      state.absencies.delete(absenceId);
+      state.assignacions.delete(absenceId);
+      state.assignmentSources.delete(absenceId);
+      state.comentaris.delete(absenceId);
+      state.cancelledAssignments.delete(absenceId);
+      state.overriddenCoTeacherAssignments.delete(absenceId);
+    });
+    renderSchedule();
+    commitCoverageEdit();
+    offerUndo(absenceIds.length === 1 ? "S'ha eliminat l'absència." : `S'han eliminat ${absenceIds.length} absències.`, snapshot);
+  }
+
+  // L'observació es desa poc després d'escriure; la línia de dalt i la versió impresa
+  // la llegeixen de l'estat i s'actualitzen soles.
   function updateComment(id, rawValue, { typing = false } = {}) {
+    if (state.dayStatus === 'closed') return;
     const value = String(rawValue || '').trim();
     if (value) state.comentaris.set(id, value);
     else state.comentaris.delete(id);
-    const printComment = Array.from(el.coverageList.querySelectorAll('[data-comment-print]'))
-      .find((node) => node.dataset.commentPrint === id);
-    if (printComment) {
-      const prefix = id === PATI_COMMENT_KEY
-        ? 'Observacions del pati'
-        : id === SEVENTH_COMMENT_KEY
-          ? 'Observacions de la 7a hora'
-          : 'Comentari';
-      printComment.textContent = value ? `${prefix}: ${value}` : '';
-    }
-    if (id === DAY_NOTICE_KEY) refreshAdminTopLine();
     scheduleDaySave({ delay: typing ? TEXT_SAVE_DELAY : DAY_SAVE_DELAY });
   }
 
@@ -3709,127 +3601,46 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   }
 
 
-  // Avís general del dia: un sol camp a dalt del full. Surt fix a dalt de la vista del
-  // professorat i a Pantalles mentre la jornada està publicada.
-  function renderDayNoticeEditor() {
-    const notice = state.comentaris.get(DAY_NOTICE_KEY) || '';
-    return `
-      <label class="day-notice-editor no-print">
-        <span>Avís general del dia <small>El veuen el professorat i Pantalles, sempre a dalt, quan la jornada està publicada.</small></span>
-        <textarea
-          data-comment="${DAY_NOTICE_KEY}"
-          rows="1"
-          maxlength="2000"
-          placeholder="Per exemple: Claustre a les 14:00 a la biblioteca"
-          ${state.dayStatus === 'closed' ? 'disabled' : ''}
-        >${escapeHtml(notice)}</textarea>
-      </label>
-    `;
-  }
-
-  function renderSeventhObservation() {
-    const observation = state.comentaris.get(SEVENTH_COMMENT_KEY) || '';
-    const control = state.canWrite ? `
-      <label class="seventh-observation no-print">
-        <span>Observacions de la 7a hora</span>
-        <textarea
-          data-comment="${SEVENTH_COMMENT_KEY}"
-          rows="2"
-          placeholder="Indicacions de la cap d’estudis…"
-          ${state.dayStatus === 'closed' ? 'disabled' : ''}
-        >${escapeHtml(observation)}</textarea>
-      </label>
-    ` : observation ? `<p class="seventh-observation-readonly">${escapeHtml(observation)}</p>` : '';
-    return `
-      ${control}
-      <p class="seventh-observation-print print-only" data-comment-print="${SEVENTH_COMMENT_KEY}">${observation ? `Observacions de la 7a hora: ${escapeHtml(observation)}` : ''}</p>
-    `;
-  }
-
-  function renderPatiForDate() {
-    if (!state.patiConfig) {
-      return '<div class="pati-info-strip empty"><span>Zones de pati</span><p>Encara no hi ha una rotació configurada.</p></div>';
-    }
+  // Zones de pati del dia per al full de gestió.
+  function patiModel() {
+    if (!state.patiConfig) return { kind: 'empty', message: 'Encara no hi ha una rotació configurada.' };
     const reason = nonTeachingReason(state.date, state.patiConfig);
-    if (reason) {
-      return `
-        <div class="pati-info-strip holiday">
-          <span>Pati no lectiu</span>
-          <p>${escapeHtml(reason.label)}</p>
-        </div>
-      `;
-    }
+    if (reason) return { kind: 'holiday', message: reason.label };
     const assignments = patioAssignmentsForDate(state.date, state.patiConfig)
       .filter((assignment) => !isExcludedTeacher(assignment.teacherId));
-    if (!assignments.length) {
-      return '<div class="pati-info-strip empty"><span>Zones de pati</span><p>Sense professorat de GP configurat per a aquest dia.</p></div>';
-    }
-    const observation = state.comentaris.get(PATI_COMMENT_KEY) || '';
-    const observationControl = state.canWrite ? `
-      <label class="pati-observation no-print">
-        <span>Observacions del pati</span>
-        <textarea
-          data-comment="${PATI_COMMENT_KEY}"
-          rows="2"
-          placeholder="Canvis, incidències o indicacions per al pati…"
-          ${state.dayStatus === 'closed' ? 'disabled' : ''}
-        >${escapeHtml(observation)}</textarea>
-      </label>
-    ` : observation ? `<p class="pati-observation-readonly">${escapeHtml(observation)}</p>` : '';
-    return `
-      <div class="pati-info-strip">
-        <span>Zones de pati</span>
-        <div class="pati-content">
-          <div class="pati-zone-grid">
-            ${assignments.map((assignment) => {
-            const absent = isProfessorAbsentAtHour(diaXmlSeleccionat(), 'PATI', assignment.teacherId);
-            const zoneControl = state.canWrite ? `
-              <select
-                class="pati-zone-select no-print"
-                data-pati-zone-override="${escapeHtml(assignment.teacherId)}"
-                data-pati-base-zone="${escapeHtml(assignment.baseZoneId)}"
-                aria-label="Zona de ${escapeHtml(labelProfessor(assignment.teacherId))} per al ${escapeHtml(state.date)}"
-              >
-                <option value="">${escapeHtml(assignment.baseZoneName)} · rotació</option>
-                ${state.patiConfig.zones.map((zone) => `
-                  <option value="${escapeHtml(zone.id)}" ${assignment.overridden && zone.id === assignment.zoneId ? 'selected' : ''}>
-                    ${escapeHtml(zone.name)}
-                  </option>
-                `).join('')}
-              </select>
-              <strong class="pati-zone-name print-only">${escapeHtml(assignment.zoneName)}</strong>
-            ` : `<strong class="pati-zone-name">${escapeHtml(assignment.zoneName)}</strong>`;
-            return `
-              <article
-                class="pati-zone-card ${absent ? 'absent' : ''} ${assignment.overridden ? 'overridden' : ''}"
-                aria-label="${escapeHtml(`${assignment.zoneName}: ${labelProfessor(assignment.teacherId)}${absent ? ', absent' : ''}`)}"
-              >
-                ${zoneControl}
-                <span class="pati-teacher-name no-print">${escapeHtml(labelProfessor(assignment.teacherId))}</span>
-                <span class="pati-teacher-name print-only">${escapeHtml(labelProfessor(assignment.teacherId, true))}</span>
-                ${absent
-                  ? '<small class="pati-absence-badge">Absent</small>'
-                  : assignment.overridden
-                    ? '<small class="pati-override-badge">Canvi d\'avui</small>'
-                    : '<small class="pati-card-spacer" aria-hidden="true">&nbsp;</small>'}
-              </article>
-            `;
-            }).join('')}
-          </div>
-          ${observationControl}
-          <p class="pati-observation-print print-only" data-comment-print="${PATI_COMMENT_KEY}">${observation ? `Observacions del pati: ${escapeHtml(observation)}` : ''}</p>
-        </div>
-      </div>
-    `;
+    if (!assignments.length) return { kind: 'empty', message: 'Sense professorat de GP configurat per a aquest dia.' };
+    const day = diaXmlSeleccionat();
+    return {
+      kind: 'zones',
+      zoneOptions: state.patiConfig.zones.map((zone) => ({ id: zone.id, name: zone.name })),
+      zones: assignments.map((assignment) => {
+        const absent = isProfessorAbsentAtHour(day, 'PATI', assignment.teacherId);
+        const label = labelProfessor(assignment.teacherId);
+        return {
+          teacherId: assignment.teacherId,
+          baseZoneId: assignment.baseZoneId,
+          baseZoneName: assignment.baseZoneName,
+          zoneName: assignment.zoneName,
+          overridden: Boolean(assignment.overridden),
+          // La zona triada a mà; '' vol dir la de la rotació (la primera opció).
+          selected: assignment.overridden ? assignment.zoneId : '',
+          absent,
+          label,
+          printLabel: labelProfessor(assignment.teacherId, true),
+          ariaLabel: `${assignment.zoneName}: ${label}${absent ? ', absent' : ''}`,
+          selectLabel: `Zona de ${label} per al ${state.date}`,
+        };
+      }),
+    };
   }
 
-  async function updatePatiZoneOverride(select) {
-    if (!state.canWrite || !state.patiConfig) return;
-    const teacherId = select.dataset.patiZoneOverride;
+  // Canvi de zona d'un professor per al dia. Retorna false si no s'ha pogut desar: el
+  // component torna el desplegable a la zona desada.
+  async function updatePatiZoneOverride({ teacherId, zoneId, baseZoneId }) {
+    if (!state.canWrite || !state.patiConfig) return false;
     const day = diaXmlSeleccionat();
     const previous = state.patiConfig;
-    const change = { day, date: state.date, teacherId, zoneId: select.value,
-      baseZoneId: select.dataset.patiBaseZone };
+    const change = { day, date: state.date, teacherId, zoneId, baseZoneId };
     try {
       // Pot fallar si una altra sessió ha tret aquest professor o aquesta zona.
       state.patiConfig = applyPatioZoneOverride(previous, change);
@@ -3842,14 +3653,13 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       state.persistenceStatus = 'ready';
       showError('');
       window.dispatchEvent(new CustomEvent('guardies:pati-updated'));
+      return true;
     } catch (error) {
       state.patiConfig = previous;
       state.persistenceStatus = 'error';
       showError(`No s'ha pogut canviar la zona del pati. ${friendlyError(error)}`);
       renderCoverage();
-      // Si la configuració no ha canviat, el full no es torna a pintar: el
-      // desplegable ha de tornar igualment a l'opció desada.
-      if (select.isConnected) select.value = select.querySelector('option[selected]')?.value ?? '';
+      return false;
     }
   }
 
@@ -4560,14 +4370,14 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     'not-done': 'No realitzada',
   };
 
-  function renderCoverageRow(item) {
+  function coverageRowModel(item) {
     const isPati = item.sessions?.some(isPatiGuardiaSession);
+    const guardia = isGuardiaItem(item);
     const status = coverageStatus(item);
-    const statusLabel = COVERAGE_STATUS_LABELS[status] || '';
     const candidates = isPati ? [] : guardiesPerFranja(item.dia, item.hora, item.placa, item.id);
     const assignat = state.assignacions.get(item.id) || '';
     const coTeacher = state.assignmentSources.get(item.id) === 'co-teacher' ? assignat : '';
-    const classroomPartner = isGuardiaItem(item)
+    const classroomPartner = guardia
       ? ''
       : classroomPartnerForAbsence({
           sessions: state.sessions,
@@ -4575,96 +4385,63 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
           absences: state.absencies,
         });
     const hasCandidates = candidates.length > 0;
-    const hasAvailableCandidates = candidates.some((candidate) => !candidate.unavailable);
-    const hasReleasedCandidates = candidates.some((candidate) => (
-      !candidate.unavailable && candidate.alliberaments.length
-    ));
-    const comentari = state.comentaris.get(item.id) || '';
     const group = groupLabel(item) || 'Sense grup';
     const subject = formatMateria(item) || 'Sense matèria';
     const room = aulaLabel(item);
     const absentTeacherIds = item.absentTeacherIds?.length ? item.absentTeacherIds : [item.placa];
-    const assignatIsConvivencia = assignat && isConvivenciaProfessor(item.dia, item.hora, assignat);
     const cancelled = state.cancelledAssignments.has(item.id);
-    const taskLabel = isPati ? 'Pati · GP' : isGuardiaItem(item) ? formatMateria(item) : group;
-    // Grup a dalt i, en una sola línia, matèria i aula (l'aula ben visible: és on s'ha d'anar).
-    const detailLine = [
-      isGuardiaItem(item) ? '' : escapeHtml(subject),
-      room ? `<strong class="coverage-room-label">${escapeHtml(room)}</strong>` : '',
-    ].filter(Boolean).join(' · ');
-    const printSessionDetail = isGuardiaItem(item)
-      ? escapeHtml(taskLabel)
-      : [
-          `<strong class="print-detail-highlight">${escapeHtml(group)}</strong>`,
-          escapeHtml(subject),
-          room ? `<strong class="print-detail-highlight">${escapeHtml(room)}</strong>` : '',
-        ].filter(Boolean).join(' · ');
+    const taskLabel = isPati ? 'Pati · GP' : guardia ? formatMateria(item) : group;
     const locked = state.dayStatus === 'closed' || !state.canWrite;
     const returnsToGroup = status === 'returns';
-    const assignmentControl = isPati || isGuardiaItem(item)
-      ? '<span class="info-only-label">Sense substitució</span>'
+    const assignment = isPati || guardia
+      ? { kind: 'info', label: 'Sense substitució' }
       : status === 'outing'
-        ? '<span class="info-only-label">Sense substitució · el grup és fora</span>'
-      : !state.canWrite && coTeacher
-        ? `<strong class="readonly-assignment assigned no-print">${escapeHtml(labelProfessor(coTeacher))}</strong><span class="co-teacher-badge no-print">Queden amb el seu grup</span>`
-      : !state.canWrite && returnsToGroup
-        ? '<strong class="readonly-assignment no-print">Sense substitució</strong><span class="co-teacher-badge no-print">Torna al seu grup</span>'
-      : state.canWrite
-        ? `<select data-assignacio="${escapeHtml(item.id)}" data-co-teacher="${escapeHtml(classroomPartner)}" ${(hasCandidates || classroomPartner) && !locked ? '' : 'disabled'}>
-            <option value="">${returnsToGroup ? 'Sense substitució · torna al seu grup' : 'Sense preassignar'}</option>
-            ${classroomPartner ? `<option value="${escapeHtml(classroomPartner)}" ${classroomPartner === assignat ? 'selected' : ''}>${escapeHtml(labelProfessor(classroomPartner, true))} · Queden amb el seu grup</option>` : ''}
-            ${candidates.filter((candidate) => candidate.placa !== classroomPartner).map((candidate) => `
-              <option
-                class="candidate-option ${candidateOptionClass(candidate)}"
-                value="${escapeHtml(candidate.placa)}"
-                ${candidate.placa === assignat ? 'selected' : ''}
-                ${candidate.unavailable ? 'disabled' : ''}
-              >
-                ${escapeHtml(candidateSelectLabel(candidate))}
-              </option>
-            `).join('')}
-          </select>`
-        : `<strong class="readonly-assignment no-print ${assignat ? 'assigned' : 'pending'}">${escapeHtml(assignat ? labelProfessor(assignat) : 'Sense cobrir')}</strong>`;
-    const commentControl = state.canWrite
-      ? `<div class="comment-editor">
-          <textarea data-comment="${escapeHtml(item.id)}" rows="1" placeholder="Observació…" aria-label="Observació" ${locked ? 'disabled' : ''}>${escapeHtml(comentari)}</textarea>
-          ${state.observationPresets.length ? `<select data-comment-preset="${escapeHtml(item.id)}" aria-label="Afegeix una frase preestablerta" ${locked ? 'disabled' : ''}>
-            <option value="">+ Frase</option>
-            ${state.observationPresets.map((phrase) => `<option value="${escapeHtml(phrase)}">${escapeHtml(phrase)}</option>`).join('')}
-          </select>` : ''}
-        </div>`
-      : `<span class="readonly-comment">${escapeHtml(comentari || 'Sense observacions')}</span>`;
-
-    return `
-      <article data-coverage-row="${escapeHtml(item.id)}" class="coverage-item coverage-row status-${status} ${assignat ? 'covered' : ''} ${cancelled ? 'not-completed' : ''} ${isPati || status === 'outing' ? 'informational' : ''}">
-        <div class="coverage-professor-cell">
-          <span class="cell-kicker">Absència</span>
-          <strong class="no-print">${absentTeacherIds.map(professorNameHtml).join(' · ')}</strong>
-          <strong class="print-only">${escapeHtml(absentTeacherIds.map((teacherId) => labelProfessor(teacherId, true)).join(' · '))}</strong>
-          ${statusLabel ? `<span class="coverage-status no-print">${escapeHtml(statusLabel)}</span>` : ''}
-          ${state.canWrite ? `<button type="button" class="icon-remove no-print" aria-label="Elimina aquesta absència" data-remove-absence="${escapeHtml(item.id)}" data-remove-absences="${escapeHtml((item.absenceIds || [item.id]).join(','))}" ${locked ? 'disabled' : ''}>×</button>` : ''}
-        </div>
-        <div class="coverage-detail-cell">
-          <span class="cell-kicker">Sessió</span>
-          <strong class="no-print coverage-group-label">${escapeHtml(taskLabel)}</strong>
-          ${detailLine ? `<span class="no-print coverage-detail-line">${detailLine}</span>` : ''}
-          <span class="print-only print-session-detail">${printSessionDetail}</span>
-        </div>
-        <div class="coverage-assignment-cell ${hasReleasedCandidates ? 'has-released-candidates' : ''} ${hasCandidates && !hasAvailableCandidates ? 'only-unavailable' : ''}">
-          ${assignmentControl}
-          ${assignatIsConvivencia ? '<span class="convivencia-badge">Convivència · ús excepcional</span>' : ''}
-          <span class="print-only print-assignment">${escapeHtml(assignat ? `${labelProfessor(assignat, true)}${coTeacher ? ' · Queden amb el seu grup' : ''}` : returnsToGroup ? 'Torna al seu grup' : '')}</span>
-          ${state.canWrite && assignat && !isPati && !coTeacher ? `<label class="completion-toggle no-print"><input type="checkbox" data-cancel-assignment="${escapeHtml(item.id)}" ${cancelled ? 'checked' : ''} ${locked ? 'disabled' : ''} /> No realitzada</label>` : ''}
-        </div>
-        <div class="coverage-comment-cell">
-          ${commentControl}
-          <span class="print-only" data-comment-print="${escapeHtml(item.id)}">${escapeHtml(comentari)}</span>
-        </div>
-      </article>
-    `;
+        ? { kind: 'info', label: 'Sense substitució · el grup és fora' }
+        : {
+            kind: 'select',
+            disabled: !(hasCandidates || classroomPartner) || locked,
+            classroomPartner,
+            emptyLabel: returnsToGroup ? 'Sense substitució · torna al seu grup' : 'Sense preassignar',
+            options: [
+              ...(classroomPartner ? [{
+                value: classroomPartner,
+                label: `${labelProfessor(classroomPartner, true)} · Queden amb el seu grup`,
+                className: '',
+                disabled: false,
+                selected: classroomPartner === assignat,
+              }] : []),
+              ...candidates.filter((candidate) => candidate.placa !== classroomPartner).map((candidate) => ({
+                value: candidate.placa,
+                label: candidateSelectLabel(candidate),
+                className: `candidate-option ${candidateOptionClass(candidate)}`,
+                disabled: Boolean(candidate.unavailable),
+                selected: candidate.placa === assignat,
+              })),
+            ],
+          };
+    return {
+      id: item.id,
+      classes: [`status-${status}`, assignat && 'covered', cancelled && 'not-completed', (isPati || status === 'outing') && 'informational'].filter(Boolean),
+      statusLabel: COVERAGE_STATUS_LABELS[status] || '',
+      absentTeachers: absentTeacherIds.map(professorNameParts),
+      absentPrint: absentTeacherIds.map((teacherId) => labelProfessor(teacherId, true)).join(' · '),
+      removeIds: item.absenceIds || [item.id],
+      locked,
+      taskLabel,
+      // Grup a dalt i, en una sola línia, matèria i aula (l'aula ben visible: és on s'ha d'anar).
+      subject: guardia ? '' : subject,
+      room,
+      print: guardia ? { plain: taskLabel } : { group, subject, room },
+      assignment,
+      hasReleasedCandidates: candidates.some((candidate) => !candidate.unavailable && candidate.alliberaments.length),
+      onlyUnavailable: hasCandidates && !candidates.some((candidate) => !candidate.unavailable),
+      convivencia: Boolean(assignat && isConvivenciaProfessor(item.dia, item.hora, assignat)),
+      printAssignment: assignat
+        ? `${labelProfessor(assignat, true)}${coTeacher ? ' · Queden amb el seu grup' : ''}`
+        : returnsToGroup ? 'Torna al seu grup' : '',
+      notDone: assignat && !isPati && !coTeacher ? { checked: cancelled } : null,
+    };
   }
-
-
 
   function groupLabel(item) {
     if (item.grupsVisibles?.length) return item.grupsVisibles.join(' + ');
@@ -4734,10 +4511,10 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   }
 
   // Nom i codi d'Untis: el codi va en una etiqueta discreta i no fa saltar el nom de línia.
-  function professorNameHtml(placa) {
+  function professorNameParts(placa) {
     const info = professorInfo(placa);
-    if (!info.name || !info.short || info.name === info.short) return escapeHtml(labelProfessor(placa));
-    return `${escapeHtml(info.name)} <small class="teacher-code">${escapeHtml(info.short)}</small>`;
+    if (!info.name || !info.short || info.name === info.short) return { name: labelProfessor(placa), code: '' };
+    return { name: info.name, code: info.short };
   }
 
   function isExcludedTeacher(teacherId) {

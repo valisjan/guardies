@@ -3,11 +3,18 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useGuardiesStore } from '../stores/guardies.js';
 import { mergeSharedClassroomAbsences } from '../../../src/modules/guardies/domain/day.js';
+import { DAY_NOTICE_KEY } from '../../../src/modules/guardies/domain/comment-keys.js';
+import GuardiesCoverageSheet from './GuardiesCoverageSheet.vue';
 import GuardiesPublicSheet from './GuardiesPublicSheet.vue';
-import GuardiesPublicTopLine from './GuardiesPublicTopLine.vue';
+import GuardiesTopLine from './GuardiesTopLine.vue';
 
 const store = useGuardiesStore();
-const { absencies, assignacions, sessions, canWrite, dayStatus } = storeToRefs(store);
+const { absencies, assignacions, sessions, canWrite, dayStatus, comentaris, adminOutings, publicDay } = storeToRefs(store);
+// Línia fixa de dalt: a la gestió, l'avís que s'està escrivint i les sortides del dia;
+// al professorat, els de la jornada publicada.
+const adminNotice = computed(() => comentaris.value.get(DAY_NOTICE_KEY) || '');
+const publicNotice = computed(() => String(publicDay.value?.notice || ''));
+const publicOutings = computed(() => (Array.isArray(publicDay.value?.groupsOut) ? publicDay.value.groupsOut : []));
 const autoAssignmentFeedback = ref('');
 const autoAssignmentFeedbackKind = ref('');
 const canAutoAssign = computed(() => canWrite.value && dayStatus.value !== 'closed' && mergeSharedClassroomAbsences({
@@ -42,9 +49,8 @@ onBeforeUnmount(() => window.removeEventListener('guardies:auto-assign-result', 
       </div>
       <p id="print-date-label"></p>
     </div>
-    <!-- Gestió: la línia i el full els pinta main.js. Professorat: components Vue. -->
-    <div v-show="canWrite" id="outings-line" class="outings-line-slot"></div>
-    <GuardiesPublicTopLine v-if="!canWrite" />
+    <GuardiesTopLine v-if="canWrite" id="outings-line" :notice="adminNotice" :outings="adminOutings" />
+    <GuardiesTopLine v-else class="public-top-line" :notice="publicNotice" :outings="publicOutings" />
     <div class="day-panel-head no-print">
       <div>
         <p class="kicker">Full de guàrdies</p>
@@ -55,7 +61,7 @@ onBeforeUnmount(() => window.removeEventListener('guardies:auto-assign-result', 
         <span v-if="autoAssignmentFeedback" class="auto-assignment-feedback" :class="`is-${autoAssignmentFeedbackKind}`" role="status" aria-live="polite">{{ autoAssignmentFeedback }}</span>
       </div>
     </div>
-    <div v-show="canWrite" id="coverage-list" class="coverage-list"></div>
-    <GuardiesPublicSheet v-if="!canWrite" />
+    <GuardiesCoverageSheet v-if="canWrite" />
+    <GuardiesPublicSheet v-else />
   </section>
 </template>
