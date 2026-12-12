@@ -7,6 +7,7 @@ import {
   substitutionsLabel,
 } from '../../src/modules/guardies/domain/public-sheet.js';
 import { DAY_NOTICE_KEY, PATI_COMMENT_KEY, SEVENTH_COMMENT_KEY } from '../../src/modules/guardies/domain/comment-keys.js';
+import { formatDayDate } from '../../src/modules/guardies/domain/format.js';
 import { createScheduleIndex } from '../../src/modules/guardies/domain/schedule-index.js';
 import { guardHistoryGroups, guardSlotFromAssignment } from '../../src/modules/guardies/domain/guard-history.js';
 import { friendlyError } from '../../src/utils/friendlyError.js';
@@ -172,12 +173,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     remoteListenersSuspended = true;
   }
 
-  const el = {
-    error: document.getElementById('error-box'),
-    empty: document.getElementById('empty-state'),
-    workspace: document.getElementById('workspace'),
-    printDateLabel: document.getElementById('print-date-label'),
-  };
   // Accions del full de gestió: GuardiesCoverageSheet les crida i aquí s'aplica el canvi
   // a l'estat i es desa, com abans feien els listeners del DOM.
   state.sheetActions = markRaw({
@@ -485,8 +480,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       state.guardHistory = remoteData.stats?.guardHistory || {};
       state.guardHistoryVersion = Number(remoteData.stats?.guardHistoryVersion) || 0;
       state.persistenceStatus = usingCachedData || remoteConfigurationFromCache ? 'stale' : 'ready';
-      const adminPanel = document.getElementById('admin-panel');
-      if (adminPanel) adminPanel.open = false;
       parseStoredData({ resetSelection: true });
       applyAutomaticInitialDate();
       await activateGuardiesDay(state.date);
@@ -2107,8 +2100,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   }
 
   function showError(message) {
-    el.error.textContent = message || '';
-    el.error.classList.toggle('hidden', !message);
+    state.errorMessage = message || '';
   }
 
   async function readUploadedFileText(file) {
@@ -2175,10 +2167,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       state.dutiesName = file.name;
     }
     state.persistenceStatus = 'ready';
-    if (state.referenceText && state.untisText && state.dutiesText) {
-      const adminPanel = document.getElementById('admin-panel');
-      if (adminPanel) adminPanel.open = false;
-    }
     showError('');
   }
 
@@ -2834,10 +2822,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     if (state.contextReady && !state.canWrite) {
       lastCoverageView = null;
       // La vista del professorat la pinten GuardiesPublicSheet i GuardiesTopLine.
-      const visibleDay = state.dayLoaded && Boolean(state.publicDay) && state.dayPersistenceStatus !== 'loading';
-      el.workspace.classList.toggle('hidden', !visibleDay);
-      el.empty.classList.toggle('hidden', visibleDay);
-      el.printDateLabel.textContent = formatData(state.date);
       return;
     }
     const ready = state.contextReady
@@ -2847,9 +2831,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     const hasSchedule = Boolean(state.sessions.length);
     const hasVisibleDay = (state.isAdmin && !state.teacherView)
       || ['published', 'closed'].includes(state.dayStatus);
+    // Què es veu (full o estat buit) ho decideix GuardiesWorkspace amb les mateixes dades.
     const teDades = ready && hasSchedule && hasVisibleDay;
-    el.workspace.classList.toggle('hidden', !teDades);
-    el.empty.classList.toggle('hidden', teDades);
     if (!ready) return;
 
     renderConvivenciaAdmin();
@@ -3112,7 +3095,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     if (lastCoverageView && Object.keys(view).every((key) => view[key] === lastCoverageView[key])) return;
     coverageDerived = { releasedBySlot: new Map(), convivenciaBySlot: new Map() };
     const coverageItems = mergeSharedClassroomAbsences({ sessions: state.sessions, absences: selectedAbsenceItems() });
-    el.printDateLabel.textContent = formatData(state.date);
 
     const selectedByHour = new Map(groupBySession(coverageItems).map((group) => [group.hora, group.items]));
     const summary = { open: 0, covered: 0, outings: state.grupsFora.size };
@@ -4310,15 +4292,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   }
 
   function formatData(value) {
-    if (!value) return 'Sense data';
-    const date = new Date(`${value}T12:00:00`);
-    if (Number.isNaN(date.getTime())) return value;
-    return new Intl.DateTimeFormat('ca-ES', {
-      weekday: 'long',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    }).format(date);
+    return formatDayDate(value);
   }
 
 })();

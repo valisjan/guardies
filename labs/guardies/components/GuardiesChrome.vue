@@ -22,7 +22,7 @@ import { signInGuardies } from '../../../src/services/guardiesStorage.js';
 import { useGuardiesStore } from '../stores/guardies.js';
 
 const store = useGuardiesStore();
-const { canWrite, contextReady, authRequired, adminSection, teacherSection, courseId, date, isAdmin } = storeToRefs(store);
+const { canWrite, contextReady, authRequired, adminSection, teacherSection, courseId, date, isAdmin, errorMessage } = storeToRefs(store);
 const signingIn = ref(false);
 const signInError = ref('');
 const diagnosticsHref = computed(() => {
@@ -58,6 +58,10 @@ window.addEventListener('guardies:auth-ready', () => {
 <template>
   <GuardiesTopBar />
   <GuardiesUndoToast />
+  <!-- Avís d'error de la sessió (connexió, permisos, desament…). -->
+  <Teleport to="#guardies-error-root">
+    <section id="error-box" class="alert" :class="{ hidden: !errorMessage }" role="alert">{{ errorMessage }}</section>
+  </Teleport>
   <Teleport to="#guardies-work-header-root">
     <nav v-if="contextReady && canWrite" class="admin-view-tabs no-print" aria-label="Seccions de guàrdies" role="tablist">
       <button type="button" role="tab" :aria-selected="adminSection === 'daily'" :class="{ active: adminSection === 'daily' }" @click="store.adminSection = 'daily'">Gestió diària</button>

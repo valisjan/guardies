@@ -102,6 +102,8 @@ export const useGuardiesStore = defineStore('guardies', {
     // GuardiesCoverageSheet, i les accions que aquest component crida.
     coverageSheet: null,
     sheetActions: null,
+    // Avís d'error (connexió, permisos, desament…), el mostra GuardiesChrome.
+    errorMessage: '',
     // Sortides del dia per a la línia fixa de dalt de la gestió.
     adminOutings: [],
     // Panell esquerre i convivència: models que calcula main.js (horari del professor

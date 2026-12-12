@@ -66,7 +66,7 @@ const emptyTitle = computed(() => {
     <h2>{{ emptyTitle }}</h2>
   </section>
 
-  <section v-show="visible && !isLoading && hasData" id="workspace" class="workspace hidden">
+  <section v-show="visible && !isLoading && hasData" id="workspace" class="workspace">
     <section class="stats hidden" aria-label="Resum de la configuració">
       <strong id="stat-sessions">{{ resum?.sessions ?? 0 }}</strong>
       <strong id="stat-professors">{{ resum?.professors ?? 0 }}</strong>
