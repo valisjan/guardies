@@ -20,7 +20,13 @@ const {
   teacherView,
   publicDay,
   date,
+  resum,
+  referencia,
+  referenceText,
 } = storeToRefs(useGuardiesStore());
+// Comptadors de la configuració carregada (amagats: les proves els fan servir per saber
+// que l'horari ja és a punt).
+const referenceState = computed(() => (referencia.value ? 'Sí' : referenceText.value ? 'Error' : 'No'));
 const visible = computed(() => !contextReady.value
   || (canWrite.value && adminSection.value === 'daily')
   || (!canWrite.value && !authRequired.value && teacherSection.value === 'daily'));
@@ -62,11 +68,11 @@ const emptyTitle = computed(() => {
 
   <section v-show="visible && !isLoading && hasData" id="workspace" class="workspace hidden">
     <section class="stats hidden" aria-label="Resum de la configuració">
-      <strong id="stat-sessions">0</strong>
-      <strong id="stat-professors">0</strong>
-      <strong id="stat-grups">0</strong>
-      <strong id="stat-activitats">0</strong>
-      <strong id="stat-reference">No</strong>
+      <strong id="stat-sessions">{{ resum?.sessions ?? 0 }}</strong>
+      <strong id="stat-professors">{{ resum?.professors ?? 0 }}</strong>
+      <strong id="stat-grups">{{ resum?.grups ?? 0 }}</strong>
+      <strong id="stat-activitats">{{ resum?.activitats?.length ?? 0 }}</strong>
+      <strong id="stat-reference">{{ referenceState }}</strong>
     </section>
 
     <div class="guard-layout" :class="{ 'is-readonly': !canWrite }">

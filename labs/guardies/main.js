@@ -127,7 +127,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   let teacherStatsInFlight = null;
   // Escolta del document de recomptes del professorat; null si no és activa.
   let unsubscribeTeacherStats = null;
-  let professorResultIndex = -1;
   let bootstrapInFlight = null;
   let bootstrapRetryTimer = null;
   let bootstrapRetryAttempt = 0;
@@ -177,25 +176,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     error: document.getElementById('error-box'),
     empty: document.getElementById('empty-state'),
     workspace: document.getElementById('workspace'),
-    statSessions: document.getElementById('stat-sessions'),
-    statProfessors: document.getElementById('stat-professors'),
-    statGrups: document.getElementById('stat-grups'),
-    statActivitats: document.getElementById('stat-activitats'),
-    statReference: document.getElementById('stat-reference'),
-    professorSelect: document.getElementById('professor-select'),
-    professorSearch: document.getElementById('professor-search'),
-    professorResults: document.getElementById('professor-results'),
-    selectedProfessorLabel: document.getElementById('selected-professor-label'),
-    scheduleTitle: document.getElementById('schedule-title'),
-    addAllHours: document.getElementById('add-all-hours'),
-    clearMissing: document.getElementById('clear-missing'),
     printDateLabel: document.getElementById('print-date-label'),
-    scheduleGrid: document.getElementById('schedule-grid'),
-    groupSearch: document.getElementById('group-search'),
-    selectedGroups: document.getElementById('selected-groups'),
-    releasedCount: document.getElementById('released-count'),
-    releasedList: document.getElementById('released-list'),
-    clearGroups: document.getElementById('clear-groups'),
   };
   // Accions del full de gestió: GuardiesCoverageSheet les crida i aquí s'aplica el canvi
   // a l'estat i es desa, com abans feien els listeners del DOM.
@@ -206,6 +187,32 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     updateComment,
     commitComment: () => { if (state.dayStatus !== 'closed') scheduleDaySave(); },
     overridePatiZone: updatePatiZoneOverride,
+  });
+  // Accions del panell esquerre (GuardiesProfessorPanel, GuardiesOutingPanel) i de la
+  // convivència (GuardiesConvivenciaPanel), com abans feien els listeners del DOM.
+  state.panelActions = markRaw({
+    selectProfessor,
+    toggleAbsence,
+    addAllHours: () => {
+      if (state.dayStatus === 'closed') return;
+      addAllCurrentProfessorAbsences();
+      commitCoverageEdit({ renderAll: true });
+    },
+    clearHours: () => {
+      if (state.dayStatus === 'closed') return;
+      clearCurrentProfessorAbsences();
+      commitCoverageEdit({ renderAll: true });
+    },
+    jumpToDay: setDateToXmlDay,
+    addGroupOut,
+    removeGroupOut: toggleGroupOut,
+    clearGroups,
+    setGroupCompleteness,
+    setGroupHours,
+    setGroupReleased,
+    addGroupCompanion,
+    removeGroupCompanion,
+    setConvivencia: setConvivenciaSlot,
   });
 
   window.addEventListener('guardies:upload-file', (event) => {
@@ -241,72 +248,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   window.addEventListener('guardies:auto-assign', autoAssignCoverage);
   window.addEventListener('guardies:apply-absence-range', (event) => applyAbsenceRange(event.detail));
   window.addEventListener('guardies:apply-outing-range', (event) => applyOutingRange(event.detail));
-  el.professorSelect.addEventListener('change', () => {
-    selectProfessor(el.professorSelect.value);
-  });
-  el.professorSearch.addEventListener('input', () => {
-    professorResultIndex = 0;
-    renderProfessorResults(el.professorSearch.value);
-  });
-  el.professorSearch.addEventListener('keydown', (event) => {
-    const buttons = Array.from(el.professorResults.querySelectorAll('[data-professor]'));
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      if (!buttons.length) return;
-      event.preventDefault();
-      const direction = event.key === 'ArrowDown' ? 1 : -1;
-      professorResultIndex = (professorResultIndex + direction + buttons.length) % buttons.length;
-      highlightProfessorResult(buttons);
-      return;
-    }
-    if (event.key === 'Enter') {
-      const selected = buttons[professorResultIndex] || buttons[0];
-      if (!selected) return;
-      event.preventDefault();
-      selectProfessor(selected.dataset.professor);
-      return;
-    }
-    if (event.key === 'Escape') {
-      professorResultIndex = -1;
-      el.professorResults.innerHTML = '';
-      el.professorSearch.setAttribute('aria-expanded', 'false');
-    }
-  });
-  el.professorSearch.addEventListener('focus', () => {
-    if (el.professorSearch.value === labelProfessor(state.professor)) {
-      el.professorSearch.value = '';
-    }
-    renderProfessorResults(el.professorSearch.value);
-  });
-  el.addAllHours.addEventListener('click', () => {
-    if (state.dayStatus === 'closed') return;
-    addAllCurrentProfessorAbsences();
-    commitCoverageEdit({ renderAll: true });
-  });
-  el.clearMissing.addEventListener('click', () => {
-    if (state.dayStatus === 'closed') return;
-    clearCurrentProfessorAbsences();
-    commitCoverageEdit({ renderAll: true });
-  });
-  el.groupSearch.addEventListener('change', () => {
-    const codi = el.groupSearch.value;
-    if (codi) addGroupOut(codi);
-  });
-  el.clearGroups.addEventListener('click', () => {
-    if (!state.canWrite || state.dayStatus === 'closed') return;
-    state.grupsFora.clear();
-    state.grupProfessorsFora.clear();
-    state.grupProfessorsAlliberats.clear();
-    state.partialGroups.clear();
-    state.grupHores.clear();
-    state.outingDismissed.clear();
-    // Sense acompanyants, les seves absències marxen amb la cobertura i l'observació.
-    syncOutingAbsences();
-    renderGroupPicker();
-    commitCoverageEdit();
-    renderReleasedList();
-  });
-
-  setupIntakeAccordion();
   window.addEventListener('guardies:legacy-render', async (event) => {
     if (event.detail?.reloadDay) await activateGuardiesDay(state.date);
     render();
@@ -2140,35 +2081,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     }
   }
 
-  function setupIntakeAccordion() {
-    const adminPanel = document.getElementById('admin-panel');
-    const todayInfo = document.getElementById('today-info');
-    const modeButtons = Array.from(document.querySelectorAll('[data-intake-mode]'));
-    const modePanels = Array.from(document.querySelectorAll('[data-mode-panel]'));
-
-    if (adminPanel) adminPanel.open = false;
-    if (todayInfo) {
-      const label = todayInfo.querySelector('strong');
-      if (label) label.textContent = formatData(localDateString(new Date()));
-    }
-
-    modeButtons.forEach((button) => {
-      button.addEventListener('click', () => {
-        const mode = button.dataset.intakeMode;
-        modeButtons.forEach((item) => {
-          const active = item.dataset.intakeMode === mode;
-          item.classList.toggle('active', active);
-          item.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        modePanels.forEach((panel) => {
-          panel.classList.toggle('hidden', panel.dataset.modePanel !== mode);
-        });
-      });
-    });
-
-    el.convivenciaAdminList = document.getElementById('convivencia-admin-list');
-  }
-
   function saveGuardCodes() {
     occupationCache.clear();
     occupationByTeacherCache.clear();
@@ -2489,137 +2401,28 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     }
   }
 
+  // Els comptadors de la configuració els llegeix GuardiesWorkspace de l'estat.
   function renderInitialData() {
     if (!state.resum) return;
-    el.statSessions.textContent = state.resum.sessions;
-    el.statProfessors.textContent = state.resum.professors;
-    el.statGrups.textContent = state.resum.grups;
-    el.statActivitats.textContent = state.resum.activitats.length;
-    el.statReference.textContent = state.referencia ? 'Sí' : state.referenceText ? 'Error' : 'No';
     renderProfessorSelect();
   }
 
+  // Professorat del cercador (GuardiesProfessorPanel) i professor triat.
   function renderProfessorSelect() {
     if (!state.sessions.length) {
       state.professorOptions = [];
-      el.professorSelect.innerHTML = '';
-      el.professorResults.innerHTML = '';
-      el.selectedProfessorLabel.textContent = 'Cap professor';
       return;
     }
-
     const professors = professorsOrdenatsAmbLabel();
     state.professorOptions = professors;
     if (!state.professor || !professors.some((prof) => prof.placa === state.professor)) {
       state.professor = '';
     }
-
-    el.professorSelect.innerHTML = `
-      <option value="">Selecciona professor...</option>
-      ${professors.map((professor) => `
-        <option value="${escapeHtml(professor.placa)}" ${professor.placa === state.professor ? 'selected' : ''}>
-        ${escapeHtml(professor.label)}
-        </option>
-      `).join('')}
-    `;
-
-    if (!state.professor) {
-      el.selectedProfessorLabel.textContent = 'Cap professor';
-      el.professorSearch.value = '';
-      el.professorResults.innerHTML = '';
-      el.professorSearch.setAttribute('aria-expanded', 'false');
-      return;
-    }
-
-    const selectedLabel = labelProfessor(state.professor);
-    el.selectedProfessorLabel.textContent = selectedLabel;
-    if (!el.professorSearch.value) el.professorSearch.value = selectedLabel;
-    renderProfessorResults(el.professorSearch.value);
-  }
-
-  function renderProfessorResults(query = '') {
-    if (!state.sessions.length) {
-      el.professorResults.innerHTML = '';
-      el.professorSearch.setAttribute('aria-expanded', 'false');
-      return;
-    }
-
-    const normalizedQuery = normalizeSearch(query);
-    const selectedLabel = labelProfessor(state.professor);
-    if (!normalizedQuery || normalizedQuery === normalizeSearch(selectedLabel)) {
-      el.professorResults.innerHTML = '';
-      professorResultIndex = -1;
-      el.professorSearch.setAttribute('aria-expanded', 'false');
-      return;
-    }
-
-    const professors = professorsOrdenatsAmbLabel()
-      .filter((professor) => {
-        const haystack = normalizeSearch(`${professor.label} ${professor.short} ${professor.name} ${professor.placa}`);
-        return haystack.includes(normalizedQuery);
-      })
-      .slice(0, 12);
-
-    if (!professors.length) {
-      el.professorResults.innerHTML = '<div class="search-empty">Sense resultats</div>';
-      professorResultIndex = -1;
-      el.professorSearch.setAttribute('aria-expanded', 'true');
-      return;
-    }
-
-    el.professorResults.innerHTML = professors.map((professor) => `
-      <button
-        type="button"
-        class="search-result ${professor.placa === state.professor ? 'active' : ''}"
-        data-professor="${escapeHtml(professor.placa)}"
-        role="option"
-        aria-selected="false"
-      >
-        <strong>${escapeHtml(professor.name || professor.short || 'Professor/a sense nom')}</strong>
-        ${professor.name && professor.short ? `<span>${escapeHtml(professor.short)}</span>` : ''}
-      </button>
-    `).join('');
-
-    const buttons = Array.from(el.professorResults.querySelectorAll('[data-professor]'));
-    professorResultIndex = Math.min(Math.max(professorResultIndex, 0), buttons.length - 1);
-    highlightProfessorResult(buttons);
-    el.professorSearch.setAttribute('aria-expanded', 'true');
-
-    buttons.forEach((button) => {
-      button.addEventListener('click', () => {
-        selectProfessor(button.dataset.professor);
-      });
-    });
-  }
-
-  function highlightProfessorResult(buttons = Array.from(el.professorResults.querySelectorAll('[data-professor]'))) {
-    buttons.forEach((button, index) => {
-      const selected = index === professorResultIndex;
-      button.classList.toggle('suggested', selected);
-      button.setAttribute('aria-selected', String(selected));
-    });
-    buttons[professorResultIndex]?.scrollIntoView({ block: 'nearest' });
   }
 
   function selectProfessor(placa) {
-    if (!placa || placa === state.professor) {
-      if (placa) {
-        const label = labelProfessor(placa);
-        el.professorSearch.value = label;
-        el.selectedProfessorLabel.textContent = label;
-        el.professorResults.innerHTML = '';
-        el.professorSearch.setAttribute('aria-expanded', 'false');
-      }
-      return;
-    }
-
+    if (!placa || placa === state.professor) return;
     state.professor = placa;
-    const label = labelProfessor(placa);
-    el.professorSearch.value = label;
-    el.selectedProfessorLabel.textContent = label;
-    el.professorResults.innerHTML = '';
-    professorResultIndex = -1;
-    el.professorSearch.setAttribute('aria-expanded', 'false');
     render();
   }
 
@@ -2677,33 +2480,33 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
         }
       });
     }
-
-    renderSelectedGroupsByHour(grups);
-    const available = grups.filter((grup) => !state.grupsFora.has(grup.codi));
-    el.groupSearch.innerHTML = `
-      <option value="">Selecciona un grup per afegir-lo...</option>
-      ${available.map((grup) => `
-        <option value="${escapeHtml(grup.codi)}">${escapeHtml(grup.label)}</option>
-      `).join('')}
-    `;
-    el.groupSearch.value = '';
-    el.groupSearch.disabled = !state.canWrite || state.dayStatus === 'closed' || !available.length;
-    el.clearGroups.disabled = !state.canWrite || state.dayStatus === 'closed' || !state.grupsFora.size;
+    refreshOutingPanel(grups);
   }
 
-  function renderSelectedGroupsByHour(grups = grupsOrdenatsAmbLabel()) {
+  // Panell «Grup de sortida» (GuardiesOutingPanel): grups que es poden afegir, una
+  // targeta per grup que surt i el professorat que queda alliberat per hores.
+  function refreshOutingPanel(grups = grupsOrdenatsAmbLabel()) {
+    const locked = !state.canWrite || state.dayStatus === 'closed';
+    const available = grups.filter((grup) => !state.grupsFora.has(grup.codi));
+    state.outingPanel = markRaw({
+      picker: {
+        options: available.map((grup) => ({ value: grup.codi, label: grup.label })),
+        disabled: locked || !available.length,
+      },
+      clearDisabled: locked || !state.grupsFora.size,
+      locked,
+      groups: selectedGroupCards(grups, locked),
+      released: releasedListModel(),
+    });
+  }
+
+  function selectedGroupCards(grups, locked) {
     const byCode = new Map(grups.map((grup) => [grup.codi, grup]));
     const selected = Array.from(state.grupsFora)
       .map((codi) => byCode.get(codi))
       .filter(Boolean)
       .sort((a, b) => a.label.localeCompare(b.label, 'ca', { numeric: true }));
-
-    if (!selected.length) {
-      el.selectedGroups.innerHTML = '<div class="empty-small">Cap grup seleccionat.</div>';
-      return;
-    }
-
-    el.selectedGroups.innerHTML = selected.map((grup) => {
+    return selected.map((grup) => {
       const completeGroups = new Set(Array.from(state.grupsFora).filter((groupId) => !state.partialGroups.has(groupId)));
       const groupIsComplete = completeGroups.has(grup.codi);
       const teachingBlocks = groupTeachingBlocksForGroup(grup.codi);
@@ -2713,123 +2516,39 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       const defaultReleased = new Set(teachingBlocks
         .filter((block) => !allCompanions.has(block.placa) && block.grups.every((groupId) => outAt(groupId, block.hora)))
         .map((block) => groupProfessorKey(block.hora, block.placa)));
-      const disabledInput = !state.canWrite || state.dayStatus === 'closed' ? 'disabled' : '';
-      const hoursControl = outingHoursControl(grup.codi, disabledInput);
-      const selectedReleased = state.grupProfessorsAlliberats.get(grup.codi)
-        || defaultReleased;
+      const selectedReleased = state.grupProfessorsAlliberats.get(grup.codi) || defaultReleased;
       const availableCompanions = professorsOrdenatsAmbLabel()
         .filter((professor) => !companions.includes(professor.placa));
-      return `
-        <article class="selected-group-card">
-          <div class="selected-group-head">
-            <strong>${escapeHtml(grup.label)}</strong>
-            <button
-              type="button"
-              class="remove-group"
-              aria-label="Treu ${escapeHtml(grup.label)}"
-              title="Treu aquest grup"
-              data-remove-group="${escapeHtml(grup.codi)}"
-              ${!state.canWrite || state.dayStatus === 'closed' ? 'disabled' : ''}
-            >
-              <span aria-hidden="true">X</span> Treu
-            </button>
-          </div>
-          <label class="group-completeness ${groupIsComplete ? '' : 'is-partial'}">
-            <input
-              type="checkbox"
-              data-group-complete="${escapeHtml(grup.codi)}"
-              ${groupIsComplete ? 'checked' : ''}
-              ${!state.canWrite || state.dayStatus === 'closed' ? 'disabled' : ''}
-            />
-            <span>
-              <strong>Surt tot el grup</strong>
-            </span>
-          </label>
-          ${hoursControl}
-          <div class="companion-picker">
-            <label>
-              <span>Afegeix professorat acompanyant</span>
-              <select data-add-group-companion="${escapeHtml(grup.codi)}" ${!state.canWrite || state.dayStatus === 'closed' || !availableCompanions.length ? 'disabled' : ''}>
-                <option value="">Selecciona un professor...</option>
-                ${availableCompanions.map((professor) => `<option value="${escapeHtml(professor.placa)}">${escapeHtml(professor.label)}</option>`).join('')}
-              </select>
-            </label>
-            <div class="companion-chips">
-              ${companions.length ? companions.map((teacherId) => `
-                <span class="companion-chip" data-group-companion="${escapeHtml(grup.codi)}" data-teacher="${escapeHtml(teacherId)}">
-                  ${escapeHtml(labelProfessor(teacherId))}
-                  <button type="button" aria-label="Treu ${escapeHtml(labelProfessor(teacherId))} dels acompanyants" data-remove-group-companion="${escapeHtml(grup.codi)}" data-teacher="${escapeHtml(teacherId)}" ${!state.canWrite || state.dayStatus === 'closed' ? 'disabled' : ''}>×</button>
-                </span>
-              `).join('') : ''}
-            </div>
-          </div>
-          <p class="group-teacher-title">Professorat disponible en quedar lliure el grup</p>
-          <div class="group-teacher-list companion-list">
-            ${teachingBlocks.map((block) => {
-                const key = groupProfessorKey(block.hora, block.placa);
-                const remainingGroups = block.grups
-                  .filter((groupId) => groupId !== grup.codi && !outAt(groupId, block.hora))
-                  .map((groupId) => byCode.get(groupId)?.label || groupId);
-                const inWindow = hourInOutingWindow(block.hora, outingWindow(grup.codi));
-                const eligible = groupIsComplete && inWindow && !remainingGroups.length && !allCompanions.has(block.placa);
-                return `
-                  <label class="group-teacher">
-                    <input type="checkbox" data-group-released="${escapeHtml(grup.codi)}" value="${escapeHtml(key)}" ${selectedReleased.has(key) && eligible ? 'checked' : ''} ${!state.canWrite || state.dayStatus === 'closed' || !eligible ? 'disabled' : ''} />
-                    <span>
-                      <b>${escapeHtml(labelProfessor(block.placa))}</b>
-                      <small>${escapeHtml(horaLabel(block.hora))}</small>
-                      ${!groupIsComplete
-                        ? '<small class="shared-group-warning">Sortida parcial</small>'
-                        : !inWindow
-                          ? '<small class="shared-group-warning">Fora de l’horari de la sortida</small>'
-                          : remainingGroups.length
-                          ? `<small class="shared-group-warning">També: ${escapeHtml(remainingGroups.join(' + '))}</small>`
-                          : ''}
-                      ${allCompanions.has(block.placa) ? '<small class="shared-group-warning">Acompanyant</small>' : ''}
-                    </span>
-                  </label>
-                `;
-              }).join('')}
-          </div>
-        </article>
-      `;
-    }).join('');
-
-    el.selectedGroups.querySelectorAll('[data-remove-group]').forEach((button) => {
-      button.addEventListener('click', () => {
-        toggleGroupOut(button.dataset.removeGroup);
-      });
-    });
-
-    el.selectedGroups.querySelectorAll('[data-group-complete]').forEach((input) => {
-      input.addEventListener('change', () => {
-        setGroupCompleteness(input.dataset.groupComplete, input.checked);
-      });
-    });
-
-    el.selectedGroups.querySelectorAll('[data-outing-hours]').forEach((control) => {
-      control.querySelectorAll('select').forEach((select) => select.addEventListener('change', () => {
-        const [from, to] = Array.from(control.querySelectorAll('select'), (item) => item.value);
-        setGroupHours(control.dataset.outingHours, from, to);
-      }));
-    });
-
-    el.selectedGroups.querySelectorAll('[data-group-released]').forEach((input) => {
-      input.addEventListener('change', () => {
-        setGroupReleased(input.dataset.groupReleased, input.value, input.checked);
-      });
-    });
-
-    el.selectedGroups.querySelectorAll('[data-add-group-companion]').forEach((select) => {
-      select.addEventListener('change', () => {
-        if (select.value) addGroupCompanion(select.dataset.addGroupCompanion, select.value);
-      });
-    });
-
-    el.selectedGroups.querySelectorAll('[data-remove-group-companion]').forEach((button) => {
-      button.addEventListener('click', () => {
-        removeGroupCompanion(button.dataset.removeGroupCompanion, button.dataset.teacher);
-      });
+      return {
+        codi: grup.codi,
+        label: grup.label,
+        complete: groupIsComplete,
+        hours: outingHoursModel(grup.codi),
+        companionOptions: availableCompanions.map((professor) => ({ value: professor.placa, label: professor.label })),
+        companionsDisabled: locked || !availableCompanions.length,
+        companions: companions.map((teacherId) => ({ id: teacherId, label: labelProfessor(teacherId) })),
+        teachers: teachingBlocks.map((block) => {
+          const key = groupProfessorKey(block.hora, block.placa);
+          const remainingGroups = block.grups
+            .filter((groupId) => groupId !== grup.codi && !outAt(groupId, block.hora))
+            .map((groupId) => byCode.get(groupId)?.label || groupId);
+          const inWindow = hourInOutingWindow(block.hora, outingWindow(grup.codi));
+          const eligible = groupIsComplete && inWindow && !remainingGroups.length && !allCompanions.has(block.placa);
+          return {
+            key,
+            label: labelProfessor(block.placa),
+            hour: horaLabel(block.hora),
+            checked: selectedReleased.has(key) && eligible,
+            disabled: locked || !eligible,
+            warning: !groupIsComplete
+              ? 'Sortida parcial'
+              : !inWindow
+                ? 'Fora de l’horari de la sortida'
+                : remainingGroups.length ? `També: ${remainingGroups.join(' + ')}` : '',
+            companion: allCompanions.has(block.placa),
+          };
+        }),
+      };
     });
   }
 
@@ -2865,7 +2584,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     state.partialGroups.delete(codi);
     syncOutingAbsences();
     refreshAutomaticReleasedSelections(exclusions);
-    el.groupSearch.value = '';
     renderGroupPicker();
     commitCoverageEdit();
     renderReleasedList();
@@ -2879,28 +2597,36 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       .map((hora) => ({ start: hora, end: text(minutesFromHour(hora) + 55) }));
   }
 
-  function outingHoursControl(codi, disabled) {
+  // Horari d'una sortida: des de (inici de cada sessió) i fins a (final de cada sessió).
+  function outingHoursModel(codi) {
     const options = outingHourOptions();
-    if (!options.length) return '';
+    if (!options.length) return null;
     const window = outingWindow(codi);
-    const option = (value, selected, label = value) => `<option value="${escapeHtml(value)}" ${selected ? 'selected' : ''}>${escapeHtml(label)}</option>`;
-    return `
-      <div class="outing-hours" data-outing-hours="${escapeHtml(codi)}">
-        <span>Horari de la sortida</span>
-        <label>Des de
-          <select aria-label="Hora d'inici de la sortida" ${disabled}>
-            ${option('', !window, 'Inici del dia')}
-            ${options.map((item) => option(item.start, window?.from === item.start)).join('')}
-          </select>
-        </label>
-        <label>Fins a
-          <select aria-label="Hora de tornada de la sortida" ${disabled}>
-            ${option('', !window, 'Final del dia')}
-            ${options.map((item) => option(item.end, window?.to === item.end)).join('')}
-          </select>
-        </label>
-      </div>
-    `;
+    return {
+      from: [
+        { value: '', label: 'Inici del dia', selected: !window },
+        ...options.map((item) => ({ value: item.start, label: item.start, selected: window?.from === item.start })),
+      ],
+      to: [
+        { value: '', label: 'Final del dia', selected: !window },
+        ...options.map((item) => ({ value: item.end, label: item.end, selected: window?.to === item.end })),
+      ],
+    };
+  }
+
+  function clearGroups() {
+    if (!state.canWrite || state.dayStatus === 'closed') return;
+    state.grupsFora.clear();
+    state.grupProfessorsFora.clear();
+    state.grupProfessorsAlliberats.clear();
+    state.partialGroups.clear();
+    state.grupHores.clear();
+    state.outingDismissed.clear();
+    // Sense acompanyants, les seves absències marxen amb la cobertura i l'observació.
+    syncOutingAbsences();
+    renderGroupPicker();
+    commitCoverageEdit();
+    renderReleasedList();
   }
 
   // Una sortida d'unes hores: fora d'aquest horari el grup i l'acompanyant hi són.
@@ -3055,70 +2781,53 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   }
 
   function renderConvivenciaAdmin() {
-    el.convivenciaAdminList = document.getElementById('convivencia-admin-list');
-    if (!el.convivenciaAdminList) return;
     const hores = (state.resum?.hores || []).slice()
       .sort((a, b) => a.localeCompare(b, 'ca', { numeric: true }));
     if (!state.sessions.length || !hores.length) {
-      el.convivenciaAdminList.innerHTML = '<div class="empty-small">Completa els tres fitxers per configurar la setmana.</div>';
+      state.convivenciaGrid = markRaw({ message: 'Completa els tres fitxers per configurar la setmana.', days: [] });
       return;
     }
-
     const dies = ['1', '2', '3', '4', '5'];
-
-    el.convivenciaAdminList.innerHTML = `
-      <div class="convivencia-week">
-        ${dies.map((dia) => `
-          <section class="convivencia-day">
-            <h3>${escapeHtml(parser.diaLabel(dia))}</h3>
-            <div class="convivencia-day-slots">
-              ${hores.map((hora, index) => {
-                const key = convivenciaKey(dia, hora);
-                const selected = convivenciaProfessors(dia, hora)[0] || '';
-                const candidates = guardiaProfessorsForSlot(dia, hora);
-                const selectedIsCandidate = candidates.some((candidate) => candidate.placa === selected);
-                const emptyLabel = candidates.length ? 'Sense cobertura' : 'Cap professor de guàrdia';
-                const options = candidates.map((candidate) => `
-                  <option value="${escapeHtml(candidate.placa)}">
-                    ${escapeHtml(`${candidate.convivencia ? 'GC · ' : ''}${candidate.label}`)}
-                  </option>
-                `).join('');
-                const previousOption = selected && !selectedIsCandidate
-                  ? `<option value="${escapeHtml(selected)}">${escapeHtml(`Assignació anterior · ${labelProfessor(selected)}`)}</option>`
-                  : '';
-                return `
-                  <label class="convivencia-slot ${selected ? 'covered' : ''} ${candidates.length ? '' : 'without-guards'}">
-                    <span class="convivencia-slot-time">
-                      <strong>${index + 1}a</strong>
-                      <small>${escapeHtml(hora)}</small>
-                    </span>
-                    <select data-convivencia-slot="${escapeHtml(key)}" aria-label="Convivència ${escapeHtml(parser.diaLabel(dia))} ${escapeHtml(hora)}">
-                      <option value="">${emptyLabel}</option>
-                      ${previousOption}
-                      ${options}
-                    </select>
-                  </label>
-                `;
-              }).join('')}
-            </div>
-          </section>
-        `).join('')}
-      </div>
-    `;
-
-    el.convivenciaAdminList.querySelectorAll('[data-convivencia-slot]').forEach((select) => {
-      const selected = convivenciaProfessors(...select.dataset.convivenciaSlot.split('|'))[0] || '';
-      select.value = selected;
-      select.disabled = !state.canWrite || state.persistenceStatus === 'saving';
-      select.addEventListener('change', async () => {
-        const key = select.dataset.convivenciaSlot;
-        if (select.value) state.convivencia.set(key, new Set([select.value]));
-        else state.convivencia.set(key, new Set());
-        renderConvivenciaAdmin();
-        commitCoverageEdit();
-        await saveConvivencia();
-      });
+    state.convivenciaGrid = markRaw({
+      message: '',
+      days: dies.map((dia) => ({
+        dia,
+        label: parser.diaLabel(dia),
+        slots: hores.map((hora, index) => {
+          const key = convivenciaKey(dia, hora);
+          const selected = convivenciaProfessors(dia, hora)[0] || '';
+          const candidates = guardiaProfessorsForSlot(dia, hora);
+          const selectedIsCandidate = candidates.some((candidate) => candidate.placa === selected);
+          return {
+            key,
+            index: index + 1,
+            hora,
+            covered: Boolean(selected),
+            withoutGuards: !candidates.length,
+            ariaLabel: `Convivència ${parser.diaLabel(dia)} ${hora}`,
+            options: [
+              { value: '', label: candidates.length ? 'Sense cobertura' : 'Cap professor de guàrdia', selected: !selected },
+              ...(selected && !selectedIsCandidate
+                ? [{ value: selected, label: `Assignació anterior · ${labelProfessor(selected)}`, selected: true }]
+                : []),
+              ...candidates.map((candidate) => ({
+                value: candidate.placa,
+                label: `${candidate.convivencia ? 'GC · ' : ''}${candidate.label}`,
+                selected: candidate.placa === selected,
+              })),
+            ],
+          };
+        }),
+      })),
     });
+  }
+
+  async function setConvivenciaSlot(key, value) {
+    if (value) state.convivencia.set(key, new Set([value]));
+    else state.convivencia.set(key, new Set());
+    renderConvivenciaAdmin();
+    commitCoverageEdit();
+    await saveConvivencia();
   }
 
   function render() {
@@ -3178,101 +2887,84 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
 
   function renderSchedule() {
     const dia = diaXmlSeleccionat();
+    const locked = state.dayStatus === 'closed';
     if (!state.professor) {
-      el.scheduleTitle.textContent = 'Sessions del professor';
-      el.addAllHours.disabled = true;
-      el.clearMissing.disabled = true;
-      el.scheduleGrid.innerHTML = '<div class="empty-small">Cerca i selecciona el professor que falta.</div>';
+      state.professorSchedule = markRaw({
+        title: 'Sessions del professor', addAllDisabled: true, clearDisabled: true,
+        empty: 'Cerca i selecciona el professor que falta.', dayJumps: null, items: [],
+      });
       return;
     }
-    const professorLabel = labelProfessor(state.professor);
     const items = currentProfessorDayItems();
     const selectableItems = items.filter(isAbsenceSelectable);
-
-    el.scheduleTitle.textContent = `${professorLabel} · ${parser.diaLabel(dia)}`;
-    el.addAllHours.disabled = state.dayStatus === 'closed' || !selectableItems.length;
-    el.clearMissing.disabled = state.dayStatus === 'closed' || !selectableItems.some((item) => state.absencies.has(item.id));
-
+    const model = {
+      title: `${labelProfessor(state.professor)} · ${parser.diaLabel(dia)}`,
+      addAllDisabled: locked || !selectableItems.length,
+      clearDisabled: locked || !selectableItems.some((item) => state.absencies.has(item.id)),
+      empty: '',
+      dayJumps: null,
+      items: [],
+    };
     if (!items.length) {
-      renderEmptySchedule(dia);
-      return;
-    }
-
-    el.scheduleGrid.innerHTML = items.map((item) => {
-      const selectable = isAbsenceSelectable(item);
-      const checked = state.absencies.has(item.id) ? 'checked' : '';
-      const disabled = selectable && state.dayStatus !== 'closed' ? '' : 'disabled';
-      const tipus = tipusItem(item);
-      const pati = item.hora === 'PATI';
-      return `
-        <label class="schedule-item ${selectable ? '' : 'schedule-item-muted'}">
-          <input type="checkbox" data-absence="${escapeHtml(item.id)}" ${checked} ${disabled} />
-          <span class="schedule-time">${escapeHtml(scheduleHourText(item.hora))}</span>
-          <span class="schedule-main">
-            <strong>${escapeHtml(pati ? 'Guàrdia de pati' : formatMateria(item))}</strong>
-            ${pati ? '' : `<small>${escapeHtml(formatBlocCurt(item))}</small>`}
-          </span>
-          <span class="schedule-type">${escapeHtml(tipus)}</span>
-        </label>
-      `;
-    }).join('');
-
-    el.scheduleGrid.querySelectorAll('[data-absence]').forEach((input) => {
-      input.addEventListener('change', () => {
-        const item = items.find((candidate) => candidate.id === input.dataset.absence);
-        if (input.checked && item) {
-          state.absencies.set(item.id, item);
-          state.outingAbsenceIds.delete(item.id);
-          state.outingDismissed.delete(item.id);
-        } else {
-          dismissOutingAbsence(input.dataset.absence);
-          state.absencies.delete(input.dataset.absence);
-          state.assignacions.delete(input.dataset.absence);
-          state.assignmentSources.delete(input.dataset.absence);
-          state.comentaris.delete(input.dataset.absence);
-        }
-        commitCoverageEdit();
+      Object.assign(model, emptyScheduleModel(dia));
+    } else {
+      model.items = items.map((item) => {
+        const selectable = isAbsenceSelectable(item);
+        const pati = item.hora === 'PATI';
+        return {
+          id: item.id,
+          checked: state.absencies.has(item.id),
+          disabled: !selectable || locked,
+          muted: !selectable,
+          time: scheduleHourText(item.hora),
+          title: pati ? 'Guàrdia de pati' : formatMateria(item),
+          block: pati ? '' : formatBlocCurt(item),
+          type: tipusItem(item),
+        };
       });
-    });
+    }
+    state.professorSchedule = markRaw(model);
   }
 
-  function renderEmptySchedule(dia) {
+  // Sense sessions aquell dia: quins dies en té, per saltar-hi.
+  function emptyScheduleModel(dia) {
     const weekItems = allProfessorWeekItems();
-    if (!weekItems.length) {
-      el.scheduleGrid.innerHTML = '<div class="empty-small">Aquest professor no té sessions al GPU001 carregat.</div>';
-      return;
-    }
-
+    if (!weekItems.length) return { empty: 'Aquest professor no té sessions al GPU001 carregat.' };
     const byDay = new Map();
     weekItems.forEach((item) => {
       if (!byDay.has(item.dia)) byDay.set(item.dia, []);
       byDay.get(item.dia).push(item);
     });
+    return {
+      empty: `Aquest professor no té sessions a ${parser.diaLabel(dia)}.`,
+      dayJumps: Array.from(byDay.entries())
+        .sort(([diaA], [diaB]) => Number(diaA) - Number(diaB))
+        .map(([itemDia, dayItems]) => {
+          const hores = Array.from(new Set(dayItems.map((item) => item.hora).filter(Boolean)))
+            .sort(compareScheduleHours)
+            .map(scheduleHourText);
+          return { dia: itemDia, label: `${parser.diaLabel(itemDia)} · ${hores.join(', ') || 'sense hora'}` };
+        }),
+    };
+  }
 
-    const dayButtons = Array.from(byDay.entries())
-      .sort(([diaA], [diaB]) => Number(diaA) - Number(diaB))
-      .map(([itemDia, dayItems]) => {
-        const hores = Array.from(new Set(dayItems.map((item) => item.hora).filter(Boolean)))
-          .sort(compareScheduleHours)
-          .map(scheduleHourText);
-        return `
-          <button type="button" class="ghost" data-jump-day="${escapeHtml(itemDia)}">
-            ${escapeHtml(parser.diaLabel(itemDia))} · ${escapeHtml(hores.join(', ') || 'sense hora')}
-          </button>
-        `;
-      })
-      .join('');
-
-    el.scheduleGrid.innerHTML = `
-      <div class="empty-small schedule-empty">
-        <p>Aquest professor no té sessions a ${escapeHtml(parser.diaLabel(dia))}.</p>
-        <div class="day-jumps">${dayButtons}</div>
-      </div>
-    `;
-
-    el.scheduleGrid.querySelectorAll('[data-jump-day]').forEach((button) => {
-      button.addEventListener('click', () => setDateToXmlDay(button.dataset.jumpDay));
-    });
+  // Marcar o desmarcar una hora del professor triat.
+  function toggleAbsence(absenceId, checked) {
+    if (state.dayStatus === 'closed') return;
+    const item = currentProfessorDayItems().find((candidate) => candidate.id === absenceId);
+    if (checked && item) {
+      state.absencies.set(item.id, item);
+      state.outingAbsenceIds.delete(item.id);
+      state.outingDismissed.delete(item.id);
+    } else {
+      dismissOutingAbsence(absenceId);
+      state.absencies.delete(absenceId);
+      state.assignacions.delete(absenceId);
+      state.assignmentSources.delete(absenceId);
+      state.comentaris.delete(absenceId);
+    }
+    commitCoverageEdit();
+    renderSchedule();
   }
 
   // Domain normalization runs at edit/load boundaries, never while drawing.
@@ -4273,46 +3965,30 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   }
 
   function renderReleasedList() {
+    refreshOutingPanel();
+  }
+
+  function releasedListModel() {
     const released = releasedItemsForDay();
     const available = (items) => items.filter((item) => !isProfessorAbsentAtHour(item.dia, item.hora, item.placa));
     const professors = new Set(available(released).map((item) => item.placa));
-    el.releasedCount.textContent = plural(professors.size, 'professor', 'professors');
-    el.clearGroups.disabled = !state.canWrite || state.dayStatus === 'closed' || !state.grupsFora.size;
-
-    if (!state.grupsFora.size) {
-      el.releasedList.innerHTML = '<div class="empty-small">Selecciona un grup de sortida.</div>';
-      return;
-    }
-
+    const model = { count: plural(professors.size, 'professor', 'professors'), hours: null };
+    if (!state.grupsFora.size) return model;
     const releasedByHour = new Map(groupBySession(released).map((group) => [group.hora, group.items]));
-    const dayHours = hoursForSelectedDay();
-    el.releasedList.innerHTML = dayHours.map((hora) => {
+    model.hours = hoursForSelectedDay().map((hora) => {
       const items = releasedByHour.get(hora) || [];
-      return `
-        <section class="released-session">
-          <div class="coverage-session-head">
-            <h3>${escapeHtml(horaLabel(hora))}</h3>
-            <span>${items.length ? plural(new Set(available(items).map((item) => item.placa)).size, 'professor', 'professors') : 'Sense alliberats'}</span>
-          </div>
-          <div class="released-session-list">
-            ${items.length ? items.map(renderReleasedItem).join('') : '<div class="coverage-empty">Cap classe dels grups seleccionats.</div>'}
-          </div>
-        </section>
-      `;
-    }).join('');
-  }
-
-  function renderReleasedItem(item) {
-    const absent = isProfessorAbsentAtHour(item.dia, item.hora, item.placa);
-    return `
-      <article class="released-item ${absent ? 'absent' : ''}">
-        <div>
-          <strong>${escapeHtml(labelProfessor(item.placa))}</strong>
-          <span>${escapeHtml(formatMateria(item))} · ${escapeHtml(formatBlocCurt(item))}</span>
-        </div>
-        ${absent ? '<small class="pati-absence-badge">Absent</small>' : ''}
-      </article>
-    `;
+      return {
+        key: hora,
+        label: horaLabel(hora),
+        summary: items.length ? plural(new Set(available(items).map((item) => item.placa)).size, 'professor', 'professors') : 'Sense alliberats',
+        items: items.map((item) => ({
+          label: labelProfessor(item.placa),
+          detail: `${formatMateria(item)} · ${formatBlocCurt(item)}`,
+          absent: isProfessorAbsentAtHour(item.dia, item.hora, item.placa),
+        })),
+      };
+    });
+    return model;
   }
 
   function hoursForSelectedDay() {
@@ -4645,12 +4321,4 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     }).format(date);
   }
 
-  function escapeHtml(value) {
-    return String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
 })();

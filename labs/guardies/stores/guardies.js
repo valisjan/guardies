@@ -104,6 +104,13 @@ export const useGuardiesStore = defineStore('guardies', {
     sheetActions: null,
     // Sortides del dia per a la línia fixa de dalt de la gestió.
     adminOutings: [],
+    // Panell esquerre i convivència: models que calcula main.js (horari del professor
+    // triat, grups de sortida amb l'alliberat, setmana de convivència) i les accions
+    // que criden GuardiesProfessorPanel, GuardiesOutingPanel i GuardiesConvivenciaPanel.
+    professorSchedule: null,
+    outingPanel: null,
+    convivenciaGrid: null,
+    panelActions: null,
     // Guardat automàtic aturat per un ritme d'escriptures impropi d'una persona.
     autoSavePaused: false,
     // Avís amb "Desfés" després d'una acció que esborra o canvia molt: { id, message }.

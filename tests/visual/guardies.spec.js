@@ -2989,3 +2989,37 @@ test.describe('Guàrdies: full de gestió en Vue', () => {
     await expect(sheet.locator('[data-remove-absence]').first()).toBeDisabled();
   });
 });
+
+test.describe('Guàrdies: panell esquerre en Vue', () => {
+  test('el cercador de professorat es fa servir amb el teclat', async ({ page }) => {
+    await openGuardies(page);
+    await uploadConfiguration(page);
+    const search = page.locator('#professor-search');
+    const results = page.locator('#professor-results [data-professor]');
+    // «a» surt a més d'un nom: la primera opció ja queda suggerida.
+    await search.fill('a');
+    await expect(search).toHaveAttribute('aria-expanded', 'true');
+    const count = await results.count();
+    expect(count).toBeGreaterThan(1);
+    await expect(results.first()).toHaveClass(/suggested/);
+    await search.press('ArrowDown');
+    await expect(results.nth(1)).toHaveClass(/suggested/);
+    await expect(results.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await search.press('ArrowUp');
+    await search.press('ArrowUp');
+    await expect(results.nth(count - 1)).toHaveClass(/suggested/);
+    // Escape tanca la llista sense triar ningú.
+    await search.press('Escape');
+    await expect(results).toHaveCount(0);
+    await expect(search).toHaveAttribute('aria-expanded', 'false');
+    // Enter tria el suggerit i l'horari passa a ser el seu.
+    await search.fill('SANZ');
+    await search.press('Enter');
+    await expect(page.locator('#schedule-title')).toContainText('Sanz Vidal, Clara');
+    await expect(search).toHaveValue(/Sanz Vidal, Clara/);
+    await expect(results).toHaveCount(0);
+    // Un text que no troba ningú ho diu.
+    await search.fill('zzz');
+    await expect(page.locator('#professor-results .search-empty')).toHaveText('Sense resultats');
+  });
+});
