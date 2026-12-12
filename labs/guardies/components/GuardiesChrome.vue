@@ -1,6 +1,6 @@
 <script setup>
 import { friendlyError } from '../../../src/utils/friendlyError.js';
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import GuardiesTopBar from './GuardiesTopBar.vue';
 import GuardiesWorkHeader from './GuardiesWorkHeader.vue';
@@ -34,7 +34,7 @@ const diagnosticsHref = computed(() => {
 
 function openTeacherStats() {
   store.teacherSection = 'stats';
-  window.dispatchEvent(new CustomEvent('guardies:load-teacher-stats'));
+  store.app?.loadTeacherStats();
 }
 
 async function signIn() {
@@ -42,7 +42,7 @@ async function signIn() {
   signInError.value = '';
   try {
     const signedIn = await signInGuardies();
-    if (signedIn) window.dispatchEvent(new CustomEvent('guardies:auth-changed'));
+    if (signedIn) store.app?.signedIn();
     else signingIn.value = false;
   } catch (error) {
     signInError.value = friendlyError(error);
@@ -50,7 +50,8 @@ async function signIn() {
   }
 }
 
-window.addEventListener('guardies:auth-ready', () => {
+// Quan acaba l'inici de sessió (bé o malament), el botó torna a estar actiu.
+watch(() => store.authSettled, () => {
   signingIn.value = false;
 });
 </script>

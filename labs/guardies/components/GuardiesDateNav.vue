@@ -40,7 +40,7 @@ const nonTeachingDay = computed(() => parsedDate.value && [0, 6].includes(parsed
 const isToday = computed(() => date.value === today.value);
 
 function requestDate(value) {
-  window.dispatchEvent(new CustomEvent('guardies:change-date', { detail: { date: value } }));
+  useGuardiesStore().app?.changeDate(value);
 }
 
 function onDateChange(event) {

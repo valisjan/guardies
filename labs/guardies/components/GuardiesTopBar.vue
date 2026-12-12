@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useGuardiesStore } from '../stores/guardies.js';
 import GuardiesDateNav from './GuardiesDateNav.vue';
@@ -57,7 +57,8 @@ const lastSyncLabel = computed(() => {
 function settleNavigation() {
   pendingTeacherView.value = null;
 }
-window.addEventListener('guardies:view-settled', settleNavigation);
+// Quan la vista triada acaba de carregar, la pestanya deixa d'estar pendent.
+watch(() => useGuardiesStore().viewSettled, settleNavigation);
 
 // Guàrdies i Professorat es mostren sense recarregar la pàgina. Els clics amb
 // modificadors (nova pestanya o finestra) conserven el comportament normal.
@@ -68,7 +69,7 @@ function openView(event, href, toTeacherView) {
   if (target.search === window.location.search && toTeacherView === teacherView.value && pendingTeacherView.value === null) return;
   pendingTeacherView.value = toTeacherView;
   window.history.pushState(null, '', `${target.pathname}${target.search}`);
-  window.dispatchEvent(new CustomEvent('guardies:navigate-view'));
+  useGuardiesStore().app?.navigateView();
 }
 
 // Menú d'aplicacions: es tanca en triar, en clicar fora o amb Escape.
@@ -85,7 +86,6 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('guardies:view-settled', settleNavigation);
   navObserver?.disconnect();
 });
 

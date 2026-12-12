@@ -66,13 +66,13 @@ async function loadMails() {
 watch(() => (previewing.value ? `com-a:${me.value?.placa || ''}` : 'propi'), loadMails);
 
 onMounted(async () => {
-  window.dispatchEvent(new CustomEvent('guardies:load-teacher-stats'));
+  store.app?.loadTeacherStats();
   const [days] = await Promise.allSettled([loadUpcomingPublicDays(courseId.value, today()), loadMails()]);
   if (days.status === 'fulfilled') { upcomingDays.value = days.value; upcomingStatus.value = 'ready'; } else upcomingStatus.value = friendlyError(days.reason);
 });
 
 onBeforeUnmount(() => {
-  window.dispatchEvent(new CustomEvent('guardies:release-teacher-stats'));
+  store.app?.releaseTeacherStats();
 });
 
 const upcoming = computed(() => {

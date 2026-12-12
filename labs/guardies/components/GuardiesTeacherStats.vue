@@ -10,12 +10,12 @@ const store = useGuardiesStore();
 const { guardCounts, guardHistory, professorOptions, courseName, viewerName, sessions, guardiaCodes, teacherStatsStatus } = storeToRefs(store);
 
 function retryStats() {
-  window.dispatchEvent(new CustomEvent('guardies:load-teacher-stats'));
+  store.app?.loadTeacherStats();
 }
 
 // L'horari processat es conserva en memòria; només es deixa d'escoltar el recompte.
 onBeforeUnmount(() => {
-  window.dispatchEvent(new CustomEvent('guardies:release-teacher-stats'));
+  store.app?.releaseTeacherStats();
 });
 
 function normalize(value) {

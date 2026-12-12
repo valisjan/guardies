@@ -102,6 +102,11 @@ export const useGuardiesStore = defineStore('guardies', {
     // GuardiesCoverageSheet, i les accions que aquest component crida.
     coverageSheet: null,
     sheetActions: null,
+    // Accions de l'aplicació (main.js) que criden els components.
+    app: null,
+    // Senyals: s'incrementen quan acaba de carregar una vista o d'iniciar la sessió.
+    viewSettled: 0,
+    authSettled: 0,
     // Avís d'error (connexió, permisos, desament…), el mostra GuardiesChrome.
     errorMessage: '',
     // Sortides del dia per a la línia fixa de dalt de la gestió.

@@ -111,8 +111,8 @@ test.describe('Guàrdies: comportament existent', () => {
       store.assignmentSources.set(id, 'other');
       store.comentaris.set(id, 'Encara no confirmat');
       for (let i = 0; i < 3; i++) {
-        window.dispatchEvent(new CustomEvent('guardies:legacy-render'));
-        window.dispatchEvent(new CustomEvent('guardies:pati-updated'));
+        store.app.rerender();
+        store.app.patiUpdated();
       }
       return { id, revision: store.dayRevision };
     });
@@ -166,8 +166,9 @@ test.describe('Guàrdies: comportament existent', () => {
       const { useGuardiesStore } = await import('/labs/guardies/stores/guardies.js');
       return useGuardiesStore().guardCounts.get('2')?.guard;
     })).toBe(8);
-    await page.evaluate(() => {
-      for (let i = 0; i < 12; i++) window.dispatchEvent(new CustomEvent('guardies:pati-updated'));
+    await page.evaluate(async () => {
+      const { app } = (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore();
+      for (let i = 0; i < 12; i++) app.patiUpdated();
     });
     expect(await editor.evaluate((input) => ({ same: input === window.editorBeforeUpdate, active: input === document.activeElement,
       value: input.value, selection: [input.selectionStart, input.selectionEnd] }))).toEqual({ same: true, active: true,
@@ -213,14 +214,15 @@ test.describe('Guàrdies: comportament existent', () => {
     await page.locator('#professor-results [data-professor]').first().click();
     await page.locator('#add-all-hours').click();
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('quota-e2e-guardies:e2e-2026')).days?.['2026-09-07']?.revision || 0)).toBeGreaterThan(0);
-    await page.locator('[data-comment]').first().evaluate((input) => {
+    await page.locator('[data-comment]').first().evaluate(async (input) => {
+      const { app } = (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore();
       const key = 'quota-e2e-guardies:e2e-2026';
       const data = JSON.parse(localStorage.getItem(key));
       data.days['2026-09-07'].revision += 1;
       localStorage.setItem(key, JSON.stringify(data));
       input.value = 'Conserva aquest canvi';
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      window.dispatchEvent(new CustomEvent('guardies:change-date', { detail: { date: '2026-09-08' } }));
+      app.changeDate('2026-09-08');
     });
     await expect(page.locator('#error-box')).toContainText('No s’ha pogut guardar'.replace('’', "'"));
     await expect(page.locator('#date-input')).toHaveValue('2026-09-07');
@@ -246,7 +248,7 @@ test.describe('Guàrdies: comportament existent', () => {
     await expect(page.locator('#workspace')).toBeVisible();
     await page.evaluate(async () => {
       const { useGuardiesStore } = await import('/labs/guardies/stores/guardies.js');
-      window.dispatchEvent(new CustomEvent('guardies:legacy-render', { detail: { reloadDay: true } }));
+      useGuardiesStore().app.rerender({ reloadDay: true });
       const state = useGuardiesStore();
       state.comentaris.set('pati_observation', 'Edició durant la càrrega');
     });
@@ -290,10 +292,11 @@ test.describe('Guàrdies: comportament existent', () => {
     await page.locator('#professor-search').fill('ADELL');
     await page.locator('#professor-results [data-professor]').first().click();
     await page.locator('#add-all-hours').click();
-    await page.locator('[data-comment]').first().evaluate((input) => {
+    await page.locator('[data-comment]').first().evaluate(async (input) => {
+      const { app } = (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore();
       input.value = 'Feina pendent';
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      window.dispatchEvent(new CustomEvent('guardies:change-date', { detail: { date: '2026-09-08' } }));
+      app.changeDate('2026-09-08');
     });
     await expect(page.locator('#date-input')).toHaveValue('2026-09-08');
     const days = await page.evaluate(() => JSON.parse(localStorage.getItem('quota-e2e-guardies:e2e-2026')).days);
@@ -559,7 +562,7 @@ test.describe('Guàrdies: comportament existent', () => {
         const store = useGuardiesStore();
         const id = Array.from(store.absencies.keys())[0];
         store.comentaris.set(id, `bucle ${n}`);
-        window.dispatchEvent(new CustomEvent('guardies:day-edited'));
+        store.app.dayEdited();
       }, i);
       await page.waitForTimeout(300);
     }
@@ -620,9 +623,10 @@ test.describe('Guàrdies: comportament existent', () => {
     await openGuardies(page);
     await uploadConfiguration(page);
     // Dues peticions seguides: la segona arriba mentre la primera encara desa i carrega.
-    await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('guardies:change-date', { detail: { date: '2026-09-08' } }));
-      window.dispatchEvent(new CustomEvent('guardies:change-date', { detail: { date: '2026-09-09' } }));
+    await page.evaluate(async () => {
+      const { app } = (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore();
+      app.changeDate('2026-09-08');
+      app.changeDate('2026-09-09');
     });
     await expect(page.locator('#date-input')).toHaveValue('2026-09-09');
     await expect(page).toHaveURL(/data=2026-09-09/);
@@ -1548,7 +1552,9 @@ test.describe('Guàrdies: comportament existent', () => {
       JSON.parse(localStorage.getItem('quota-e2e-guardies:e2e-2026')).stats.counts['2']
     ));
     expect(reopenedCount).toEqual({ total: 0, released: 0, guard: 0, other: 0, guardLegacy: 0, guardSlots: {} });
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('guardies:day-action', { detail: { action: 'unpublish' } })));
+    await page.evaluate(async () => {
+      (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore().app.dayAction('unpublish');
+    });
     await expect(page.locator('#day-status-action')).toHaveText('Publica');
     await page.getByRole('link', { name: 'Professorat', exact: true }).click();
     await expect(page.locator('#date-input')).toHaveValue('2026-09-07');
@@ -2760,7 +2766,7 @@ test.describe('Guàrdies: revisió visual', () => {
     await page.evaluate(async () => {
       const { useGuardiesStore } = await import('/labs/guardies/stores/guardies.js');
       useGuardiesStore().viewerName = 'Clara Sanz Vidal';
-      window.dispatchEvent(new CustomEvent('guardies:legacy-render'));
+      useGuardiesStore().app.rerender();
     });
 
     const summary = page.locator('.my-guards');
@@ -2930,7 +2936,7 @@ test.describe('Guàrdies: full de gestió en Vue', () => {
   const editFromElsewhere = (page, id, text) => page.evaluate(async ({ id, text }) => {
     const store = (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore();
     store.comentaris.set(id, text);
-    window.dispatchEvent(new CustomEvent('guardies:day-edited'));
+    store.app.dayEdited();
   }, { id, text });
 
   test('escriure una observació no perd el focus, el cursor ni el text quan el full es torna a pintar', async ({ page }) => {
@@ -2980,7 +2986,7 @@ test.describe('Guàrdies: full de gestió en Vue', () => {
     await page.evaluate(async () => {
       const store = (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore();
       store.dayStatus = 'closed';
-      window.dispatchEvent(new CustomEvent('guardies:legacy-render'));
+      store.app.rerender();
     });
     const sheet = page.locator('#coverage-list');
     await expect(sheet.locator('[data-comment]').first()).toBeDisabled();

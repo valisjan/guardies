@@ -52,14 +52,14 @@ async function setExcluded(teacher, excluded) {
   state.excludedTeacherIds = next;
   saving.value = new Set(saving.value).add(teacher.teacherId);
   error.value = '';
-  window.dispatchEvent(new CustomEvent('guardies:exclusions-updated'));
+  state.app?.exclusionsUpdated();
   try {
     const saved = await saveGuardiesExcludedTeachers(state.courseId, Array.from(next));
     state.excludedTeacherIds = new Set(saved);
   } catch (cause) {
     state.excludedTeacherIds = previous;
     error.value = friendlyError(cause);
-    window.dispatchEvent(new CustomEvent('guardies:exclusions-updated'));
+    state.app?.exclusionsUpdated();
   } finally {
     const pending = new Set(saving.value);
     pending.delete(teacher.teacherId);

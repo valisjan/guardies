@@ -52,19 +52,19 @@ const cacheLabel = computed(() => {
 function selectFile(event, kind) {
   const file = event.target.files?.[0];
   event.target.value = '';
-  if (file) window.dispatchEvent(new CustomEvent('guardies:upload-file', { detail: { file, kind } }));
+  if (file) store.app?.uploadFile(file, kind);
 }
 
 function removeFile(kind) {
-  window.dispatchEvent(new CustomEvent('guardies:remove-file', { detail: { kind } }));
+  store.app?.removeFile(kind);
 }
 
 function clearFiles() {
-  window.dispatchEvent(new CustomEvent('guardies:clear-files'));
+  store.app?.clearFiles();
 }
 
 function reloadDirectory() {
-  window.dispatchEvent(new CustomEvent('guardies:reload-directory'));
+  store.app?.reloadDirectory();
 }
 </script>
 

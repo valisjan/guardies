@@ -30,7 +30,7 @@ function discardUnmatched() {
     : `Vols descartar les ${count} absències que no encaixen amb l’horari? No es podran recuperar.`;
   if (!window.confirm(message)) return;
   store.discardUnmatchedAbsences();
-  window.dispatchEvent(new CustomEvent('guardies:day-edited'));
+  store.app?.dayEdited();
 }
 
 const xmlDay = computed(() => {
@@ -75,23 +75,23 @@ function formatShortDate(value) {
 }
 
 function requestDate(value) {
-  window.dispatchEvent(new CustomEvent('guardies:change-date', { detail: { date: value } }));
+  store.app?.changeDate(value);
 }
 
 function retryConnection() {
-  window.dispatchEvent(new CustomEvent('guardies:retry-connection'));
+  store.app?.retryConnection();
 }
 
 function resumeAutoSave() {
-  window.dispatchEvent(new CustomEvent('guardies:resume-autosave'));
+  store.app?.resumeAutoSave();
 }
 
 function resolveConflict(choice) {
-  window.dispatchEvent(new CustomEvent('guardies:resolve-conflict', { detail: { choice } }));
+  store.app?.resolveConflict(choice);
 }
 
 function closeUnclosedDays() {
-  window.dispatchEvent(new CustomEvent('guardies:close-days', { detail: { dates: unclosedDays.value } }));
+  store.app?.closeDays(unclosedDays.value);
 }
 
 function openUnclosedDay(unclosedDate) {
@@ -130,7 +130,7 @@ function clearDay() {
   if (!window.confirm('Vols netejar totes les absències i sortides d’aquest dia?')) return;
   store.clearAbsencePlan();
   store.clearGroupsOut();
-  window.dispatchEvent(new CustomEvent('guardies:day-edited'));
+  store.app?.dayEdited();
 }
 
 const statusAction = computed(() => {
@@ -144,7 +144,7 @@ const statusActionDisabled = computed(() => (
 ));
 
 function changeStatus(action) {
-  window.dispatchEvent(new CustomEvent('guardies:day-action', { detail: { action } }));
+  store.app?.dayAction(action);
 }
 </script>
 

@@ -5,11 +5,11 @@ import { useGuardiesStore } from '../stores/guardies.js';
 const { undoToast } = storeToRefs(useGuardiesStore());
 
 function undo() {
-  window.dispatchEvent(new CustomEvent('guardies:undo'));
+  useGuardiesStore().app?.undo();
 }
 
 function dismiss() {
-  window.dispatchEvent(new CustomEvent('guardies:dismiss-undo'));
+  useGuardiesStore().app?.dismissUndo();
 }
 </script>
 

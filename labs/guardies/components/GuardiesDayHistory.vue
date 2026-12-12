@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useGuardiesStore } from '../stores/guardies.js';
 import { friendlyError } from '../../../src/utils/friendlyError.js';
@@ -71,14 +71,12 @@ function restore(row) {
   restoring.value = true;
   feedback.value = 'Restaurant…';
   feedbackKind.value = '';
-  window.dispatchEvent(new CustomEvent('guardies:restore-day-version', { detail: { version: row.version } }));
-}
-
-function handleRestoreResult(event) {
-  restoring.value = false;
-  feedback.value = event.detail?.message || '';
-  feedbackKind.value = event.detail?.ok ? 'success' : 'error';
-  if (event.detail?.ok) load();
+  store.app?.restoreDayVersion(row.version).then((result) => {
+    restoring.value = false;
+    feedback.value = result?.message || '';
+    feedbackKind.value = result?.ok ? 'success' : 'error';
+    if (result?.ok) load();
+  });
 }
 
 watch([courseId, date], () => {
@@ -86,11 +84,7 @@ watch([courseId, date], () => {
   load();
 });
 
-onMounted(() => {
-  window.addEventListener('guardies:day-version-restored', handleRestoreResult);
-  load();
-});
-onBeforeUnmount(() => window.removeEventListener('guardies:day-version-restored', handleRestoreResult));
+onMounted(load);
 </script>
 
 <template>

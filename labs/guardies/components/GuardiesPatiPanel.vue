@@ -376,7 +376,7 @@ async function saveAutomatically(courseId = state.courseId) {
     // from the daily screen after this panel opened.
     if (courseId === state.courseId && state.canWrite) {
       state.patiConfig = clean;
-      window.dispatchEvent(new CustomEvent('guardies:pati-updated'));
+      state.app?.patiUpdated();
     }
   } catch (error) {
     rememberPending(courseId);

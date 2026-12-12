@@ -23,7 +23,7 @@ test('benchmark: repeated coverage redraws retain editing controls', async ({ pa
     const store = useGuardiesStore();
     const blocks = parser.agruparSessionsCobertura(store.sessions.filter((s) => Number(s.placa.slice(1)) < 5 && s.teClasse));
     blocks.forEach((item) => store.absencies.set(item.id, item));
-    window.dispatchEvent(new CustomEvent('guardies:day-edited'));
+    store.app.dayEdited();
   });
   await expect(page.locator('[data-assignacio]')).toHaveCount(20);
   await expect.poll(() => page.evaluate(async () => {
@@ -32,7 +32,8 @@ test('benchmark: repeated coverage redraws retain editing controls', async ({ pa
   })).toBeGreaterThan(0);
   await page.locator('[data-comment]').first().fill('Observació local');
   await page.waitForTimeout(350);
-  const result = await page.evaluate(() => {
+  const result = await page.evaluate(async () => {
+    const { app } = (await import('/labs/guardies/stores/guardies.js')).useGuardiesStore();
     const root = document.getElementById('coverage-list');
     const input = root.querySelector('[data-comment]');
     input.focus();
@@ -43,7 +44,7 @@ test('benchmark: repeated coverage redraws retain editing controls', async ({ pa
     let addedNodes = 0;
     for (let i = 0; i < 12; i++) {
       const start = performance.now();
-      window.dispatchEvent(new CustomEvent('guardies:legacy-render'));
+      app.rerender();
       samples.push(performance.now() - start);
       addedNodes += observer.takeRecords().reduce((sum, record) => sum + record.addedNodes.length, 0);
     }
@@ -109,7 +110,7 @@ test('benchmark: exclusions and reopening a published day', async ({ page }, tes
       if (i % 2) store.excludedTeacherIds.delete('P159');
       else store.excludedTeacherIds.add('P159');
       const start = performance.now();
-      window.dispatchEvent(new CustomEvent('guardies:exclusions-updated'));
+      store.app.exclusionsUpdated();
       samples.push(performance.now() - start);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }

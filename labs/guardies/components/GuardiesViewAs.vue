@@ -35,7 +35,7 @@ const loadingTeachers = computed(() => teacherStatsStatus.value === 'loading');
 // el selector: obrir la vista del professorat continua sense carregar cap horari.
 function loadTeachers() {
   if (!store.isAdmin || professorOptions.value?.length || loadingTeachers.value) return;
-  window.dispatchEvent(new CustomEvent('guardies:load-teacher-stats'));
+  store.app?.loadTeacherStats();
 }
 
 const selected = computed(() => viewAsName.value);
@@ -46,7 +46,7 @@ function viewAs(name) {
   if (!store.isAdmin) return;
   store.viewAsName = name || '';
   store.viewerName = name || ownViewerName.value;
-  window.dispatchEvent(new CustomEvent('guardies:legacy-render'));
+  store.app?.rerender();
 }
 </script>
 

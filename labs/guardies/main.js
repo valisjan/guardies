@@ -210,53 +210,82 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     setConvivencia: setConvivenciaSlot,
   });
 
-  window.addEventListener('guardies:upload-file', (event) => {
-    onUploadFile(event.detail?.file, event.detail?.kind);
-  });
-  window.addEventListener('guardies:remove-file', (event) => {
-    removeUploadedFile(event.detail?.kind);
-  });
-  window.addEventListener('guardies:clear-files', clearPersistentFiles);
-  window.addEventListener('guardies:auth-changed', () => {
-    clearGuardiesContextCache();
-    bootstrap();
-  });
-  window.addEventListener('guardies:navigate-view', navigateView);
   window.addEventListener('popstate', handlePopState);
-  window.addEventListener('guardies:retry-connection', bootstrap);
   document.addEventListener('visibilitychange', handleVisibilityChange);
-  window.addEventListener('guardies:pati-updated', () => parseStoredData({ resetSelection: false }));
-  window.addEventListener('guardies:convivencia-ready', renderConvivenciaAdmin);
-  window.addEventListener('guardies:clear-convivencia', async () => {
-    if (!state.canWrite) return;
-    state.convivencia.clear();
-    await saveConvivencia();
-    renderConvivenciaAdmin();
-    commitCoverageEdit();
+
+  // Accions de l'aplicació que criden els components. Com abans amb els esdeveniments,
+  // un error dins d'una acció es notifica però no arriba al component que l'ha cridada.
+  const reportActionError = (error) => (typeof window.reportError === 'function' ? window.reportError(error) : console.error(error));
+  const isolate = (run) => (...args) => {
+    try {
+      const result = run(...args);
+      return result && typeof result.catch === 'function' ? result.catch((error) => { reportActionError(error); return null; }) : result;
+    } catch (error) {
+      reportActionError(error);
+      return null;
+    }
+  };
+  // Les accions amb resposta (intervals, assignació automàtica, restaurar una versió)
+  // la retornen: { ok, message }.
+  const withResult = (run) => isolate(async (...args) => {
+    let result = null;
+    await run(...args, (value) => { result = value; });
+    return result;
   });
-  window.addEventListener('guardies:exclusions-updated', async () => {
-    parseStoredData({ resetSelection: false });
-    await activateGuardiesDay(state.date);
-    render();
+  state.app = markRaw({
+    uploadFile: isolate((file, kind) => onUploadFile(file, kind)),
+    removeFile: isolate((kind) => removeUploadedFile(kind)),
+    clearFiles: isolate(() => clearPersistentFiles()),
+    signedIn: isolate(() => {
+      clearGuardiesContextCache();
+      return bootstrap();
+    }),
+    navigateView: isolate(() => navigateView()),
+    retryConnection: isolate(() => bootstrap()),
+    patiUpdated: isolate(() => parseStoredData({ resetSelection: false })),
+    convivenciaReady: isolate(() => renderConvivenciaAdmin()),
+    clearConvivencia: isolate(async () => {
+      if (!state.canWrite) return;
+      state.convivencia.clear();
+      await saveConvivencia();
+      renderConvivenciaAdmin();
+      commitCoverageEdit();
+    }),
+    exclusionsUpdated: isolate(async () => {
+      parseStoredData({ resetSelection: false });
+      await activateGuardiesDay(state.date);
+      render();
+    }),
+    dayAction: isolate((action) => changeDayStatus(action)),
+    autoAssign: withResult(autoAssignCoverage),
+    applyAbsenceRange: withResult(applyAbsenceRange),
+    applyOutingRange: withResult(applyOutingRange),
+    // Torna a pintar amb l'estat actual; amb reloadDay, abans torna a llegir la jornada.
+    rerender: isolate(async ({ reloadDay = false } = {}) => {
+      if (reloadDay) await activateGuardiesDay(state.date);
+      render();
+    }),
+    dayEdited: isolate(() => commitCoverageEdit({ renderAll: true })),
+    changeDate: isolate((date) => requestDateChange(date)),
+    loadTeacherStats: isolate(() => ensureTeacherStatistics()),
+    releaseTeacherStats: isolate(() => releaseTeacherStats()),
+    resolveConflict: isolate((choice) => resolveDayConflict(choice)),
+    resumeAutoSave: isolate(() => resumeAutoSave()),
+    undo: isolate(() => applyUndo()),
+    dismissUndo: isolate(() => clearUndo()),
+    closeDays: isolate((dates) => closeUnclosedDays(dates || [])),
+    restoreDayVersion: withResult(restoreDayVersion),
+    reloadDirectory: isolate(async () => {
+      if (!state.canWrite || !state.courseId) return;
+      try {
+        await bumpDirectoryVersion(state.courseId, state.viewerEmail);
+        await reloadTeacherDirectory();
+        showError('');
+      } catch (error) {
+        showError(`No s'ha pogut actualitzar el directori. ${friendlyError(error)}`);
+      }
+    }),
   });
-  window.addEventListener('guardies:day-action', (event) => changeDayStatus(event.detail?.action));
-  window.addEventListener('guardies:auto-assign', autoAssignCoverage);
-  window.addEventListener('guardies:apply-absence-range', (event) => applyAbsenceRange(event.detail));
-  window.addEventListener('guardies:apply-outing-range', (event) => applyOutingRange(event.detail));
-  window.addEventListener('guardies:legacy-render', async (event) => {
-    if (event.detail?.reloadDay) await activateGuardiesDay(state.date);
-    render();
-  });
-  window.addEventListener('guardies:day-edited', () => commitCoverageEdit({ renderAll: true }));
-  window.addEventListener('guardies:change-date', (event) => requestDateChange(event.detail?.date));
-  window.addEventListener('guardies:load-teacher-stats', ensureTeacherStatistics);
-  window.addEventListener('guardies:release-teacher-stats', releaseTeacherStats);
-  window.addEventListener('guardies:resolve-conflict', (event) => resolveDayConflict(event.detail?.choice));
-  window.addEventListener('guardies:resume-autosave', resumeAutoSave);
-  window.addEventListener('guardies:undo', applyUndo);
-  window.addEventListener('guardies:close-days', (event) => closeUnclosedDays(event.detail?.dates || []));
-  window.addEventListener('guardies:dismiss-undo', clearUndo);
-  window.addEventListener('guardies:restore-day-version', (event) => restoreDayVersion(event.detail?.version));
 
   // Canvis de dia que demana l'usuari (fletxes, calendari, «Avui»). Si la jornada
   // està ocupada (desant, publicant, canviant de dia o tancant jornades), la petició
@@ -298,16 +327,6 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       navigationInFlight = false;
     }
   }
-  window.addEventListener('guardies:reload-directory', async () => {
-    if (!state.canWrite || !state.courseId) return;
-    try {
-      await bumpDirectoryVersion(state.courseId, state.viewerEmail);
-      await reloadTeacherDirectory();
-      showError('');
-    } catch (error) {
-      showError(`No s'ha pogut actualitzar el directori. ${friendlyError(error)}`);
-    }
-  });
 
   window.addEventListener('beforeunload', (event) => {
     if (!hasUnsavedDay() && !daySaveInFlight && !publicDaySavePending) return;
@@ -367,7 +386,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     if (bootstrapInFlight) return bootstrapInFlight;
     bootstrapInFlight = bootstrapInternal().finally(() => {
       bootstrapInFlight = null;
-      window.dispatchEvent(new CustomEvent('guardies:view-settled'));
+      // La barra superior deixa de marcar la vista que s'està carregant.
+      state.viewSettled += 1;
       if (viewNavigationPending) {
         viewNavigationPending = false;
         bootstrap();
@@ -453,7 +473,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
         state.contextReady = true;
         bootstrapRetryAttempt = 0;
         render();
-        window.dispatchEvent(new CustomEvent('guardies:auth-ready'));
+        state.authSettled += 1;
         if (['stats', 'mine'].includes(state.teacherSection)) ensureTeacherStatistics();
         return;
       }
@@ -487,7 +507,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       state.contextReady = true;
       bootstrapRetryAttempt = 0;
       render();
-      window.dispatchEvent(new CustomEvent('guardies:auth-ready'));
+      state.authSettled += 1;
       loadBootstrapAuxiliaryData(state.courseId, remoteData.stats || { counts: {} }).catch(() => {});
     } catch (error) {
       releaseWarmDay();
@@ -496,7 +516,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       state.authRequired = String(error?.message || error).includes('Inicia sessió');
       showError(state.authRequired ? '' : friendlyError(error));
       render();
-      window.dispatchEvent(new CustomEvent('guardies:auth-ready'));
+      state.authSettled += 1;
     }
   }
 
@@ -1425,8 +1445,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
   // Torna la jornada oberta a una versió de l'historial. És una edició més: es desa
   // com a revisió nova i el que hi havia passa a l'historial. L'estat (publicada,
   // tancada) i els recomptes de guàrdies no canvien.
-  async function restoreDayVersion(version) {
-    const report = (ok, message) => window.dispatchEvent(new CustomEvent('guardies:day-version-restored', { detail: { ok, message } }));
+  async function restoreDayVersion(version, onResult = () => {}) {
+    const report = (ok, message) => onResult({ ok, message });
     if (!state.canWrite || !version || version.date !== state.date || !state.dayLoaded || loadedDate !== state.date) {
       report(false, 'Aquesta versió no és de la jornada oberta.');
       return;
@@ -1947,12 +1967,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     return teachingDatesBetween(from, to);
   }
 
-  async function applyAbsenceRange({ from, to } = {}) {
-    const reportResult = (ok, message, count = 0) => {
-      window.dispatchEvent(new CustomEvent('guardies:absence-range-result', {
-        detail: { ok, message, count },
-      }));
-    };
+  async function applyAbsenceRange({ from, to } = {}, onResult = () => {}) {
+    const reportResult = (ok, message, count = 0) => onResult({ ok, message, count });
     if (!state.canWrite || !state.professor || state.dayStatus === 'closed') {
       reportResult(false, 'Selecciona primer el professor absent.');
       return;
@@ -2012,12 +2028,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     }
   }
 
-  async function applyOutingRange({ from, to } = {}) {
-    const reportResult = (ok, message, count = 0) => {
-      window.dispatchEvent(new CustomEvent('guardies:outing-range-result', {
-        detail: { ok, message, count },
-      }));
-    };
+  async function applyOutingRange({ from, to } = {}, onResult = () => {}) {
+    const reportResult = (ok, message, count = 0) => onResult({ ok, message, count });
     if (!state.canWrite || !state.grupsFora.size || state.dayStatus === 'closed') {
       reportResult(false, 'Selecciona almenys un grup abans de copiar la sortida.');
       return;
@@ -3204,10 +3216,8 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
     scheduleDaySave({ delay: typing ? TEXT_SAVE_DELAY : DAY_SAVE_DELAY });
   }
 
-  function autoAssignCoverage() {
-    const reportResult = (ok, message) => {
-      window.dispatchEvent(new CustomEvent('guardies:auto-assign-result', { detail: { ok, message } }));
-    };
+  function autoAssignCoverage(onResult = () => {}) {
+    const reportResult = (ok, message) => onResult({ ok, message });
     if (!state.canWrite || state.dayStatus === 'closed') {
       reportResult(false, 'La jornada no es pot modificar.');
       return;
@@ -3326,7 +3336,7 @@ import { savePublicGuardiesDay } from '../../src/services/pantallesStorage.js';
       if (['published', 'closed'].includes(state.dayStatus)) await syncPublicGuardiesDay();
       state.persistenceStatus = 'ready';
       showError('');
-      window.dispatchEvent(new CustomEvent('guardies:pati-updated'));
+      parseStoredData({ resetSelection: false });
       return true;
     } catch (error) {
       state.patiConfig = previous;

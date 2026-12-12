@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useGuardiesStore } from '../stores/guardies.js';
 
@@ -49,21 +49,14 @@ watch(date, (value) => {
   outingFeedbackKind.value = '';
 });
 
-function applyOutingRange() {
+async function applyOutingRange() {
   outingFeedback.value = 'Copiant la sortida...';
   outingFeedbackKind.value = '';
-  window.dispatchEvent(new CustomEvent('guardies:apply-outing-range', {
-    detail: { from: outingFrom.value, to: outingTo.value },
-  }));
+  const result = await store.app?.applyOutingRange({ from: outingFrom.value, to: outingTo.value });
+  if (!result) return;
+  outingFeedback.value = result.message || '';
+  outingFeedbackKind.value = result.ok ? 'success' : 'error';
 }
-
-function handleOutingRangeResult(event) {
-  outingFeedback.value = event.detail?.message || '';
-  outingFeedbackKind.value = event.detail?.ok ? 'success' : 'error';
-}
-
-onMounted(() => window.addEventListener('guardies:outing-range-result', handleOutingRangeResult));
-onBeforeUnmount(() => window.removeEventListener('guardies:outing-range-result', handleOutingRangeResult));
 </script>
 
 <template>

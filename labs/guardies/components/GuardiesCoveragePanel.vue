@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useGuardiesStore } from '../stores/guardies.js';
 import { mergeSharedClassroomAbsences } from '../../../src/modules/guardies/domain/day.js';
@@ -27,19 +27,14 @@ const canAutoAssign = computed(() => canWrite.value && dayStatus.value !== 'clos
   !item.sessions?.some((session) => session.activitat === 'GP') && !assignacions.value.has(item.id)
 )));
 
-function autoAssign() {
+async function autoAssign() {
   autoAssignmentFeedback.value = 'Assignant...';
   autoAssignmentFeedbackKind.value = '';
-  window.dispatchEvent(new CustomEvent('guardies:auto-assign'));
+  const result = await store.app?.autoAssign();
+  if (!result) return;
+  autoAssignmentFeedback.value = result.message || '';
+  autoAssignmentFeedbackKind.value = result.ok ? 'success' : 'error';
 }
-
-function handleAutoAssignmentResult(event) {
-  autoAssignmentFeedback.value = event.detail?.message || '';
-  autoAssignmentFeedbackKind.value = event.detail?.ok ? 'success' : 'error';
-}
-
-onMounted(() => window.addEventListener('guardies:auto-assign-result', handleAutoAssignmentResult));
-onBeforeUnmount(() => window.removeEventListener('guardies:auto-assign-result', handleAutoAssignmentResult));
 </script>
 
 <template>

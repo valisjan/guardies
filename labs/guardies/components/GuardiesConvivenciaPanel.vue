@@ -9,9 +9,9 @@ const store = useGuardiesStore();
 const { convivenciaGrid, canWrite, persistenceStatus } = storeToRefs(store);
 const disabled = computed(() => !canWrite.value || persistenceStatus.value === 'saving');
 
-onMounted(() => window.dispatchEvent(new CustomEvent('guardies:convivencia-ready')));
+onMounted(() => store.app?.convivenciaReady());
 function clearWeek() {
-  window.dispatchEvent(new CustomEvent('guardies:clear-convivencia'));
+  store.app?.clearConvivencia();
 }
 function setSlot(key, event) {
   store.panelActions?.setConvivencia(key, event.target.value);

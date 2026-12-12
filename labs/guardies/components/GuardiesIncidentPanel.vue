@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useGuardiesStore } from '../stores/guardies.js';
 import GuardiesOutingPanel from './GuardiesOutingPanel.vue';
@@ -21,21 +21,14 @@ watch(date, (value) => {
   absenceFeedbackKind.value = '';
 });
 
-function applyAbsenceRange() {
+async function applyAbsenceRange() {
   absenceFeedback.value = 'Aplicant l’interval...';
   absenceFeedbackKind.value = '';
-  window.dispatchEvent(new CustomEvent('guardies:apply-absence-range', {
-    detail: { from: absenceFrom.value, to: absenceTo.value },
-  }));
+  const result = await store.app?.applyAbsenceRange({ from: absenceFrom.value, to: absenceTo.value });
+  if (!result) return;
+  absenceFeedback.value = result.message || '';
+  absenceFeedbackKind.value = result.ok ? 'success' : 'error';
 }
-
-function handleAbsenceRangeResult(event) {
-  absenceFeedback.value = event.detail?.message || '';
-  absenceFeedbackKind.value = event.detail?.ok ? 'success' : 'error';
-}
-
-onMounted(() => window.addEventListener('guardies:absence-range-result', handleAbsenceRangeResult));
-onBeforeUnmount(() => window.removeEventListener('guardies:absence-range-result', handleAbsenceRangeResult));
 </script>
 
 <template>
