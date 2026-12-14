@@ -5,7 +5,7 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
-import { browserLocalPersistence, getAuth, setPersistence } from 'firebase/auth';
+import { browserLocalPersistence, getAuth, initializeAuth, setPersistence } from 'firebase/auth';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyCLbyUgGUcgBalU6pHTewkqtFgUyZrprrs',
@@ -32,7 +32,12 @@ const db = initializeFirestore(app, isIOSWebKit
         tabManager: persistentMultipleTabManager(),
       }),
     });
-const auth = getAuth(app);
+// A les proves no hi ha inici de sessió real. Sense el resolutor de finestres emergents,
+// Firebase no carrega per avançat (ho fa als navegadors mòbils) l'iframe de firebaseapp.com,
+// que a les proves en mòbil podia trencar una prova en curs. En producció, getAuth com sempre.
+const auth = import.meta.env.VITE_E2E_AUTH_BYPASS === 'true'
+  ? initializeAuth(app, { persistence: browserLocalPersistence })
+  : getAuth(app);
 const authPersistenceReady = setPersistence(auth, browserLocalPersistence).catch(() => {});
 
 // Una pestanya amb un Firebase més nou ha de convertir la base de dades local i no pot mentre
