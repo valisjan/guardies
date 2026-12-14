@@ -40,6 +40,27 @@ Els fitxers i la configuració setmanal queden guardats a Firestore dins el curs
 - Vista de professorat en mode lectura amb les jornades publicades i una matriu setmanal del professorat de G amb el recompte propi de cada franja.
 - Estadístiques de cap d’estudis amb totals separats, rànquings de professorat i franges setmanals amb més i menys cobertures de G.
 
+## Codi
+
+- `entry.js` munta Vue (`components/`) i després carrega `main.js`.
+- `stores/guardies.js` (Pinia) és l'estat que es pinta. Els components criden les accions de `store.app`, `store.sheetActions` i `store.panelActions`.
+- `main.js` només connecta aquestes accions amb la lògica de `app/` i arrenca l'aplicació.
+- `app/runtime.js` exporta la store (`state`) i l'estat intern que no es pinta (`runtime`: temporitzadors, signatures de guardat, escoltes de Firestore, memòries cau de l'horari).
+- `app/`, un mòdul per tema:
+  - `navigation.js`: arrencada, dies, vistes i reconnexió.
+  - `remote.js`: dades del curs a Firestore.
+  - `day.js`: càrrega, guardat, conflictes i estat de la jornada.
+  - `editing.js`: canvis des del full i el panell.
+  - `outings.js`: sortides.
+  - `coverage.js` i `schedule.js`: càlcul de cobertures i guàrdies.
+  - `views.js`: models que pinten els components.
+  - `labels.js`: etiquetes.
+  - `files.js`: fitxers d'horari.
+  - `storage.js`: còpies locals.
+  - `mails.js`: correus.
+  - `ranges.js`: còpia a un interval de dies.
+- La lògica pura i provada amb `node --test` és a `src/modules/guardies/domain/`.
+
 ## Fases posteriors
 
 - Correu automàtic a les 08:00.
