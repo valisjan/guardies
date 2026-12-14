@@ -1,6 +1,13 @@
-export const GUARDIES_VERSION = '1.10.2';
+export const GUARDIES_VERSION = '1.10.3';
 
 export const GUARDIES_RELEASES = [
+  {
+    version: '1.10.3',
+    date: '14 de desembre de 2026',
+    changes: [
+      'Es treu la pestanya «Diagnòstic», que ja no feia servei.',
+    ],
+  },
   {
     version: '1.10.2',
     date: '4 de novembre de 2026',

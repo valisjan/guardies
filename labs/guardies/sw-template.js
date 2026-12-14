@@ -28,10 +28,6 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
-function navigationKey(url) {
-  return url.pathname === '/diagnostics.html' ? '/diagnostics.html' : '/';
-}
-
 async function networkFirst(request, key) {
   const cache = await caches.open(CACHE);
   const network = fetch(request).then((response) => {
@@ -72,7 +68,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, navigationKey(url)));
+    // Tota navegació és l'aplicació (Netlify serveix index.html per a qualsevol ruta).
+    event.respondWith(networkFirst(request, '/'));
     return;
   }
   // Fitxers amb hash al nom: no canvien mai.

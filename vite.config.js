@@ -33,7 +33,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
-        diagnostics: resolve(import.meta.dirname, 'diagnostics.html'),
       },
       output: {
         manualChunks(id) {

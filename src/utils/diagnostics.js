@@ -1,8 +1,9 @@
 const active = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).get('diagnostic') === 'reads';
 
-// Keep a diagnostic session when moving between Guardies and diagnostics.html.
-// This is deliberately opt-in: regular users never read or write this key.
+// Comptador de lectures de Firebase per a la consola, només amb ?diagnostic=reads a l'URL:
+// window.__guardiesDiagnostics.summary(). La sessió es conserva entre recàrregues de la
+// pestanya. Sense el paràmetre no fa res: el professorat no llegeix ni escriu aquesta clau.
 const storageKey = 'guardies.readDiagnostics.v1';
 
 function readStoredState() {

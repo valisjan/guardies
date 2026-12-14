@@ -1,6 +1,6 @@
 <script setup>
 import { friendlyError } from '../../../src/utils/friendlyError.js';
-import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { defineAsyncComponent, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import GuardiesTopBar from './GuardiesTopBar.vue';
 import GuardiesWorkHeader from './GuardiesWorkHeader.vue';
@@ -22,15 +22,9 @@ import { signInGuardies } from '../../../src/services/guardiesStorage.js';
 import { useGuardiesStore } from '../stores/guardies.js';
 
 const store = useGuardiesStore();
-const { canWrite, contextReady, authRequired, adminSection, teacherSection, courseId, date, isAdmin, errorMessage } = storeToRefs(store);
+const { canWrite, contextReady, authRequired, adminSection, teacherSection, isAdmin, errorMessage } = storeToRefs(store);
 const signingIn = ref(false);
 const signInError = ref('');
-const diagnosticsHref = computed(() => {
-  const query = new URLSearchParams({ diagnostic: 'reads' });
-  if (courseId.value) query.set('curs', courseId.value);
-  if (date.value) query.set('data', date.value);
-  return `/diagnostics.html?${query.toString()}`;
-});
 
 function openTeacherStats() {
   store.teacherSection = 'stats';
@@ -67,9 +61,7 @@ watch(() => store.authSettled, () => {
     <nav v-if="contextReady && canWrite" class="admin-view-tabs no-print" aria-label="Seccions de guàrdies" role="tablist">
       <button type="button" role="tab" :aria-selected="adminSection === 'daily'" :class="{ active: adminSection === 'daily' }" @click="store.adminSection = 'daily'">Gestió diària</button>
       <button type="button" role="tab" :aria-selected="adminSection === 'config'" :class="{ active: adminSection === 'config' }" @click="store.adminSection = 'config'">Configuració</button>
-      <button type="button" role="tab" :aria-selected="adminSection === 'statistics'" :class="{ active: adminSection === 'statistics' }" @click="store.adminSection = 'statistics'">Estadístiques</button>
-      <a class="diagnostics-tab" :href="diagnosticsHref">Diagnòstic</a>
-    </nav>
+      <button type="button" role="tab" :aria-selected="adminSection === 'statistics'" :class="{ active: adminSection === 'statistics' }" @click="store.adminSection = 'statistics'">Estadístiques</button>    </nav>
     <GuardiesWorkHeader v-show="contextReady && ((canWrite && adminSection === 'daily') || (!canWrite && teacherSection === 'daily'))" />
   </Teleport>
   <Teleport to="#guardies-setup-root">

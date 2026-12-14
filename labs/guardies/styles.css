@@ -1191,31 +1191,12 @@ h3 {
 }
 
 .teacher-view-tabs button,
-.admin-view-tabs button,
-.admin-view-tabs .diagnostics-tab {
+.admin-view-tabs button {
   min-height: 34px;
   border-color: transparent;
   background: transparent;
   color: var(--muted);
   box-shadow: none;
-}
-
-.admin-view-tabs .diagnostics-tab {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  padding: .35rem .7rem;
-  font: inherit;
-  font-size: .82rem;
-  font-weight: 800;
-  text-decoration: none;
-}
-
-.admin-view-tabs .diagnostics-tab:hover,
-.admin-view-tabs .diagnostics-tab:focus-visible {
-  border-color: var(--border-strong);
-  color: var(--text);
 }
 
 .teacher-view-tabs button.active,
@@ -3398,8 +3379,7 @@ h3 {
   }
 
 .teacher-view-tabs button,
-.admin-view-tabs button,
-.admin-view-tabs .diagnostics-tab {
+.admin-view-tabs button {
   flex: 1;
 }
 
@@ -3861,8 +3841,7 @@ button.ghost {
 }
 
 .teacher-view-tabs button,
-.admin-view-tabs button,
-.admin-view-tabs .diagnostics-tab {
+.admin-view-tabs button {
   flex-shrink: 0;
   white-space: nowrap;
   min-height: 42px;
@@ -3878,8 +3857,7 @@ button.ghost {
 }
 
 .teacher-view-tabs button:hover,
-.admin-view-tabs button:hover,
-.admin-view-tabs .diagnostics-tab:hover {
+.admin-view-tabs button:hover {
   border-color: transparent;
   border-bottom-color: var(--border-strong);
   background: transparent;
@@ -5715,8 +5693,7 @@ button.ghost {
     gap: 14px;
   }
 
-  .admin-view-tabs button,
-  .admin-view-tabs .diagnostics-tab {
+  .admin-view-tabs button {
     font-size: var(--text-sm);
   }
 }
